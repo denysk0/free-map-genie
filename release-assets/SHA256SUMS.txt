@@ -1,2 +1,0 @@
-3c2c46e1c7966476d46d7a2b72427ac5ac48a84ae14bfa6a86cd1d15adae0b1f  fmg-3.0.8-chrome.zip
-d4df6e11dd431b3204c387cd9707333def8b23207cc78bb7deedb0601498e9ec  fmg-3.0.8-firefox.xpi

@@ -1,17 +1,12 @@
-# FMG 3.0.8 Release Assets
+# Release assets
 
-## Files
+`npm run release:build` writes the current release files into this directory:
 
-- `fmg-3.0.8-chrome.zip`
-  - Upload this ZIP to the Chrome Web Store Developer Dashboard.
-  - For manual testing, unzip it and load the folder from `chrome://extensions` with Developer mode enabled.
+- `free-map-genie-<version>-orion.zip`
+- `free-map-genie-<version>-firefox.xpi`
+- `free-map-genie-<version>-sources.zip`
+- `SHA256SUMS.txt`
 
-- `fmg-3.0.8-firefox.xpi`
-  - Mozilla-signed Firefox package.
-  - Uses the fork-specific add-on ID `free-map-genie-nr2bj@nr2bj.github.io`.
+The Firefox package keeps the add-on ID `free-map-genie@denysk0.github.io`.
 
-## Notes
-
-- Firefox direct installation outside temporary debugging requires Mozilla signing; the release XPI is signed.
-- Chrome direct installation from GitHub is not the normal user path. Use Chrome Web Store for ordinary users, or provide the ZIP for developer-mode loading.
-- The Firefox manifest includes the stable add-on ID `free-map-genie-nr2bj@nr2bj.github.io`, which is unique to the NR2BJ fork for AMO signing.
+Orion release artifacts are built from WXT's Safari target and are intended for manual import into Orion on iPadOS.
