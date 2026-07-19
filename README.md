@@ -48,32 +48,31 @@ Documentation:
 The current repo scripts are:
 
 ```sh
-npm run build
+npm run build:orion
 npm run build:firefox
-npm run zip
-npm run zip:firefox
+npm run build:all
+npm run release:build
 npm run verify:package
+npm run ci
 ```
 
 Notes:
 
-- `build` and `zip` are the non-Firefox targets currently defined in
-  `package.json`.
-- `build:firefox` and `zip:firefox` build the Firefox package.
-- There is no dedicated `build:orion` or `zip:orion` script today.
-- A specific Node.js version is not declared in `package.json`. Verification is
-  pending.
+- `build:orion` uses WXT's Safari target. `build:firefox` builds the Firefox
+  package.
+- `release:build` writes packages, a source archive and checksums into
+  `release-assets/`.
+- `ci` runs lint, typecheck, tests and both builds.
+- A specific Node.js version is not declared in `package.json`. The repo
+  `.nvmrc` asks for Node 20.
 
 ## Current limits
 
 - Automatic migration from an existing NR2BJ install is not implemented.
-- The popup `connected` label is only a page ping. It is not a full health
-  report.
-- The data manager `Storage check` reports storage self-test status and whether
-  the browser reports persistent or best effort storage. It does not export a
-  diagnostic report.
 - Verified browser and OS version numbers are not documented in source. Version
   verification is pending.
+- The packaged release artifact has not been installed and smoke tested from the
+  built package yet.
 
 ---
 

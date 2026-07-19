@@ -29,12 +29,9 @@ The manifest uses only the `storage` permission.
 
 - Automatic migration from an older NR2BJ install is not implemented.
 - Manual import is the only validated move path in this fork.
-- The popup `connected` label is only a page ping, not a full component health
-  view.
-- The data manager storage diagnostic is limited to a storage self-test and the
-  browser's persistence status.
-- There is no exported diagnostic report file in the current UI.
 - There is no documented browser or OS version matrix in source yet.
+- The packaged release artifact has not been installed and smoke tested from the
+  built package yet.
 
 ## WebKit implementation notes
 

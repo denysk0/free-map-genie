@@ -66,6 +66,8 @@
 - `Storage check` runs a write and read self-test against the backup table.
 - The result shown in the UI is either `Storage healthy, persistent`,
   `Storage healthy, best effort`, or `Storage check failed`.
-- The popup `connected` label only shows whether the popup can ping the page
-  service.
-- There is no exportable diagnostic report in the current code.
+- The popup reports per component health covering the page bridge, background
+  port, database, active profile, client key, interceptor, last read, last
+  write, and persistence.
+- The data manager can export a diagnostic report. The report is sanitized and
+  does not contain credentials, tokens, personal identifiers, or imported data.
