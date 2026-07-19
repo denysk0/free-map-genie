@@ -3,13 +3,17 @@ import { onPageSession } from "@/common/messaging/contexts/window";
 import {
   MapgenieAdBlocker,
   getPageType,
-  getAuthToken,
   type PageType,
 } from "@/common/mapgenie";
+import { waitForProperty } from "@/common/object";
 
 import pageService from "@/services/page.service";
 import extensionService from "@/services/extension.service";
 import backendService from "@/services/backend.service";
+import {
+  getCurrentFrameScope,
+  isSupportedFrameScope,
+} from "@/contexts/content/frameScope";
 
 import { HomePage } from "./pages/home";
 import { GameHomePage } from "./pages/game-home";
@@ -18,6 +22,7 @@ import { GuidePage } from "./pages/guide";
 import { LoginPage } from "./pages/login";
 
 const FMG = Symbol.for("FMG");
+const PAGE_STATUS_EVENT = "fmg:page-status";
 
 declare global {
   interface Window {
@@ -52,15 +57,57 @@ const checkReload = () => {
   }
 };
 
+const getAuthTokenFromHeaders = (headers: unknown) => {
+  if (!headers || typeof headers !== "object") return null;
+  const record = headers as Record<string, unknown>;
+  const authorization = record.Authorization ?? record.authorization;
+  if (typeof authorization !== "string") return null;
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  return match?.[1]?.trim() || null;
+};
+
+const installAuthSessionCapture = async (
+  backend: backendService.Instance,
+  signal?: AbortSignal
+) => {
+  let axios: Window["axios"];
+  let lastToken: string | null = null;
+  try {
+    axios = await waitForProperty(window, "axios", 10000, signal);
+  } catch (error) {
+    logger.debug("Could not install auth session capture.", error);
+    return () => {};
+  }
+
+  const syncAuthToken = async (headers: unknown) => {
+    const token = getAuthTokenFromHeaders(headers);
+    if (!token || token === lastToken) return;
+    lastToken = token;
+    await backend.setAuthToken(token);
+  };
+
+  await syncAuthToken(axios?.defaults?.headers?.common);
+
+  const interceptor = axios?.interceptors?.request.use((config) => {
+    void syncAuthToken(config.headers).catch((error) => {
+      logger.debug("Could not update auth session from a page request.", error);
+    });
+    return config;
+  });
+
+  return () => {
+    if (interceptor !== undefined) {
+      axios?.interceptors?.request.eject(interceptor);
+    }
+  };
+};
+
 const initializeBackendUserState = async (
   backend: backendService.Instance,
   pageType: PageType
 ) => {
-  const auth = getAuthToken();
   const gameId = window.game?.id;
-  await backend.setAuthToken(auth);
-
-  if (auth && gameId) {
+  if (gameId) {
     try {
       await backend.updateUser(gameId);
     } catch (err) {
@@ -80,12 +127,23 @@ export default defineUnlistedScript(async () => {
   let pageScript: Awaited<ReturnType<typeof getPageScript>> = null;
   let stopped = false;
   let offSession: (() => void) | undefined;
+  let stopAuthCapture = () => {};
+
+  const publishStatus = (status: "ready" | "failed") => {
+    window.dispatchEvent(
+      new CustomEvent(PAGE_STATUS_EVENT, {
+        detail: { status },
+      })
+    );
+  };
 
   const stopPage = async () => {
     if (stopped) return;
     stopped = true;
     offSession?.();
     offSession = undefined;
+    stopAuthCapture();
+    stopAuthCapture = () => {};
     MapgenieAdBlocker.cancel();
     await pageScript?.stop();
   };
@@ -93,6 +151,10 @@ export default defineUnlistedScript(async () => {
   window.addEventListener("pagehide", stopPage, { once: true });
 
   try {
+    if (!isSupportedFrameScope(getCurrentFrameScope())) {
+      return;
+    }
+
     const backend = backendService.use();
     pageType = await getPageType();
     pageScript = await getPageScript(pageType);
@@ -100,6 +162,8 @@ export default defineUnlistedScript(async () => {
     if (!pageScript) {
       return;
     }
+
+    stopAuthCapture = await installAuthSessionCapture(backend);
 
     await initializeBackendUserState(backend, pageType);
 
@@ -132,11 +196,15 @@ export default defineUnlistedScript(async () => {
     });
 
     logger.log(`Page ${pageType} script initialized.`);
+    publishStatus("ready");
   } catch (err) {
     failed = true;
     logger.error(`Page ${pageType} script failed to initialize.`, err);
     await stopPage();
   } finally {
+    if (failed) {
+      publishStatus("failed");
+    }
     if (failed) {
       extension.showFatalState("FMG could not initialize this page.");
     } else {

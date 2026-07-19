@@ -88,6 +88,7 @@ const pageUserArgs: Record<string, Record<string, ArgsValidator>> = {
       isPositiveInteger(args[1]),
     getActiveProfile: noArgs,
     getActiveGameData: onePositiveInteger,
+    openStorage: noArgs,
     ensureActiveProfile: noArgs,
     isStoragePersisted: noArgs,
     markActiveLocationFound: (args) =>
@@ -153,6 +154,7 @@ const pageUsers: Record<string, ReadonlySet<string>> = {
     "deleteActivePreset",
     "getActiveProfile",
     "getActiveGameData",
+    "openStorage",
     "ensureActiveProfile",
     "isStoragePersisted",
     "markActiveLocationFound",

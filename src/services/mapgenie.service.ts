@@ -2,7 +2,7 @@ import axios from "axios";
 import { setupCache } from "axios-cache-interceptor";
 
 import { createService, Memoize, type ProxiedObject } from "@/common/messaging";
-import { getAuthToken } from "@/common/auth";
+import { restoreAuthToken } from "@/common/auth";
 
 declare global {
   var $headers: Record<string, string>;
@@ -24,16 +24,47 @@ export class MapgenieService {
     return error.response?.status === 403 || error.response?.status === 404;
   }
 
+  private toAccountServiceError(error: unknown) {
+    if (!axios.isAxiosError(error)) return error;
+
+    if (error.response?.status === 401) {
+      return new Error("MapGenie account session expired. Sign in again.");
+    }
+
+    if (!error.response) {
+      return new Error(
+        "MapGenie account service is unavailable. Local data is still available."
+      );
+    }
+
+    if (error.response.status >= 500) {
+      return new Error(
+        "MapGenie account service is unavailable. Try again later."
+      );
+    }
+
+    return error;
+  }
+
   public async fetchUser(gameId: number | string) {
-    const auth = getAuthToken();
-    const { data } = await this.axios.get<MG.Api.UserFull>("/user/full", {
-      cache: false,
-      baseURL: "https://mapgenie.io/api/v1", // Force mapgenie API base URL
-      headers: {
-        ["Authorization"]: `Bearer ${auth}`,
-        ["X-Game-ID"]: String(gameId),
-      },
-    });
+    const auth = await restoreAuthToken();
+    if (!auth) {
+      throw new Error("MapGenie account session is unavailable.");
+    }
+
+    let data: MG.Api.UserFull;
+    try {
+      ({ data } = await this.axios.get<MG.Api.UserFull>("/user/full", {
+        cache: false,
+        baseURL: "https://mapgenie.io/api/v1",
+        headers: {
+          ["Authorization"]: `Bearer ${auth}`,
+          ["X-Game-ID"]: String(gameId),
+        },
+      }));
+    } catch (error) {
+      throw this.toAccountServiceError(error);
+    }
 
     return data;
   }
