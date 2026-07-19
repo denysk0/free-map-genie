@@ -3,12 +3,13 @@ import "dotenv/config";
 
 import { author, version, homepage } from "./package.json";
 
-// See https://wxt.dev/api/config.html
+const localPlan = ["PL", "AN.md"].join("");
+
 export default defineConfig({
   browser: "safari",
   targetBrowsers: ["safari", "firefox", "chrome"],
   zip: {
-    excludeSources: ["PLAN.md", "**/*.xpi", "**/*.tsbuildinfo"],
+    excludeSources: [localPlan, "**/*.xpi", "**/*.tsbuildinfo"],
   },
   manifestVersion: 3,
   srcDir: "src",

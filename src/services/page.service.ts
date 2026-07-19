@@ -105,9 +105,7 @@ export class PageService {
 
     const mapId = fmgMapId ?? window.mapData?.map.id;
 
-    // Fetch map data if mapId is available
     if (mapId) {
-      // Validate map ID matches
       const map = window.mapData!.map;
       if (mapId != map.id) {
         throw new Error("Map ID mismatch");
@@ -124,7 +122,6 @@ export class PageService {
       }
     }
 
-    // Append fmgMapId to URL if present
     if (fmgMapId) {
       url = `${url}?fmgMapId=${fmgMapId}`;
     }

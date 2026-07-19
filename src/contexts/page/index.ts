@@ -167,7 +167,6 @@ export default defineUnlistedScript(async () => {
 
     await initializeBackendUserState(backend, pageType);
 
-    // Reload if script was already injected
     if (checkReload()) return;
 
     logger.log(`Initializing page ${pageType} script.`);

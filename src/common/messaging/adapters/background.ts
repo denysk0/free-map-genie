@@ -225,20 +225,18 @@ export default class BackgroundAdapter extends Adapter {
     const tab = message.tab ?? (await this.getActiveTab());
     const key = this.getKeyForTab(tab);
 
-    // Send to all global ports
     this.ports[""]?.forEach((port) => {
       this.sendToPort(port, message);
 
-      // Consume runtime.lastError to prevent uncaught exceptions
+      // Drain runtime.lastError.
       const _ = browser.runtime.lastError;
     });
 
-    // Send to specific tab ports
     if (key) {
       this.ports[key]?.forEach((port) => {
         this.sendToPort(port, message);
 
-        // Consume runtime.lastError to prevent uncaught exceptions
+        // Drain runtime.lastError.
         const _ = browser.runtime.lastError;
       });
     }

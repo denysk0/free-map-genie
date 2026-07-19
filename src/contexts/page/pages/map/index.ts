@@ -487,7 +487,6 @@ export class MapPage extends Page {
 
     await this.setupUser();
 
-    // Load map data and heatmaps for pro maps and maps with heatmaps
     await this.loadRemoteMapData();
     this.assertActive();
     this.requireCurrentMap();
@@ -496,7 +495,6 @@ export class MapPage extends Page {
     // exist on this map or its map script may fail during initialization.
     this.filterTrackedCategoriesForCurrentMap();
 
-    // Overwrite some game config options
     if (window.config) {
       window.config.proOnlyMedia = false;
       window.config.checklistEnabled = true;
@@ -504,14 +502,12 @@ export class MapPage extends Page {
       window.config.iconSizeToggleEnabled = true;
     }
 
-    // Unlock pro map links
     await this.unlockMapLinks();
     this.assertActive();
 
     if (!window.user) {
       await this.activateMapScript();
 
-      // In development mode, auto-login and load map data to speed up testing
       if (import.meta.env.DEV) {
         await this.login();
       }
@@ -534,7 +530,6 @@ export class MapPage extends Page {
       logger.error("Failed to load FMG user data, loading map anyway.", err);
     }
 
-    // Fix alt map sdk if needed
     this.fixAltMapSdk();
 
     this.lockProData();

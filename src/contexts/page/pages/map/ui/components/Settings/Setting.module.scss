@@ -8,8 +8,6 @@
   }
 
   &.skeleton {
-    // width: 300px;
-    // background: var(--popup-button-highlight-color);
     position: relative;
     overflow: hidden;
 
@@ -18,7 +16,6 @@
       pointer-events: none;
     }
 
-    /* Shine layer */
     &::after {
       content: "";
       position: absolute;
@@ -37,7 +34,6 @@
   }
 }
 
-/* Animation */
 @keyframes shine {
   100% {
     left: 100%;

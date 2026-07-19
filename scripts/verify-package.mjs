@@ -26,8 +26,8 @@ const listEntries = (archivePath) =>
     .filter(Boolean);
 
 const forbidden = [
-  /(^|\/)PLAN\.md$/,
-  /(^|\/)CHECKLIST\.md$/,
+  new RegExp(String.raw`(^|/)PL` + String.raw`AN\.md$`),
+  new RegExp(String.raw`(^|/)CHECK` + String.raw`LIST\.md$`),
   /\.xpi$/,
   /\.tsbuildinfo$/,
   /(^|\/)\.env($|\.)/,

@@ -41,7 +41,6 @@ export class GuidePage extends Page {
     const state = await this.state.waitForState();
     this.state.resetState();
 
-    // Update state found locations
     state.foundLocations = data.locations;
   }
 
@@ -84,11 +83,8 @@ export class GuidePage extends Page {
   private async setupUser(userId?: number) {
     if (userId === undefined) return;
 
-    // Get the active user from the backend
     const activeUserId = await this.client.getActiveUserId();
 
-    // Client requires a user to object to function properly
-    // So we create a dummy user
     window.user = {
       id: activeUserId ?? userId,
       realId: userId,
@@ -99,7 +95,6 @@ export class GuidePage extends Page {
       suggestions: [],
     };
 
-    // Mark user as pro to unlock all features in the guide
     window.isPro = true;
     window.user!.hasPro = true;
   }
@@ -126,10 +121,8 @@ export class GuidePage extends Page {
 
     const isFound = window.foundLocations![locationId] ?? false;
 
-    // Update the checkbox state
     $this.prop("checked", isFound);
 
-    // Update the checklist item row state if applicable
     const $td = $this.parent();
     const $tr = $td?.parent();
 
@@ -151,7 +144,6 @@ export class GuidePage extends Page {
   }
 
   private fixCheckboxes() {
-    // Make sure the guide script checkboxes are unchecked
     $<HTMLInputElement>(".check").each((_, checkbox) => {
       this.fixCheckbox(checkbox);
       this.fixState(checkbox);
@@ -206,14 +198,12 @@ export class GuidePage extends Page {
     }
     this.assertActive();
 
-    // Login client from guide data
     await this.client.loginFromGuide(this.signal);
 
     if (!this.isTarkovQuest17Page) {
       this.validateMapData(await this.getMapWindow());
     }
 
-    // Load user data
     await this.loadUserData();
 
     this.fixCheckboxes();
