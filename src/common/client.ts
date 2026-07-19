@@ -2,12 +2,14 @@ import { AxiosInterceptor } from "@/common/axios";
 import { waitForProperty } from "@/common/object";
 
 import backendService from "@/services/backend.service";
+import legacyMigrationService from "@/services/legacyMigration.service";
 import mapgenieService from "@/services/mapgenie.service";
 
 export class Client {
   private readonly et: EventTarget = new EventTarget();
 
   private readonly backend = backendService.use();
+  private readonly legacyMigration = legacyMigrationService.use();
   public readonly mapgenie = mapgenieService.use();
 
   private interceptor?: AxiosInterceptor;
@@ -109,7 +111,18 @@ export class Client {
 
   public async migrate() {
     const domain = window.location.host;
-    return this.backend.migrateActiveGame(domain, this.gameId);
+    const legacyUserId =
+      typeof window.user?.realId === "number" && window.user.realId >= 0
+        ? window.user.realId
+        : typeof window.user?.id === "number" && window.user.id >= 0
+          ? window.user.id
+          : 0;
+    const snapshot = await this.legacyMigration.readActiveGame(
+      domain,
+      this.gameId,
+      legacyUserId
+    );
+    return this.backend.migrateActiveGame(domain, this.gameId, snapshot);
   }
 
   private async getDemoPresets() {
