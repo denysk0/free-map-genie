@@ -16,6 +16,7 @@ import {
 } from "./store/features/app/appSlice";
 import {
   importSelectedSave,
+  describeImportSelectedSave,
   selectCurrentSave,
 } from "./store/features/saves/savesSlice";
 import { toastr } from "react-redux-toastr";
@@ -35,6 +36,9 @@ function App() {
   const reportReady = useAppSelector(selectReportReady);
   const appError = useAppSelector(selectAppError);
   const [sidePanelOpen, setSidePanelOpen] = React.useState(false);
+  const [confirmMessage, setConfirmMessage] = React.useState(
+    "Import selected games? This will overwrite all data for all selected games."
+  );
 
   React.useEffect(() => {
     dispatch(injectIconFontAsync());
@@ -55,6 +59,19 @@ function App() {
     (accepted) => accepted && dispatch(importSelectedSave())
   );
 
+  const onImport = React.useCallback(() => {
+    void dispatch(describeImportSelectedSave())
+      .unwrap()
+      .then((message) => {
+        setConfirmMessage(message);
+        openConfirm();
+      })
+      .catch((error) => {
+        toastr.error("Error", "Failed to prepare import preview");
+        logger.error("Failed to prepare import preview", error);
+      });
+  }, [dispatch, openConfirm]);
+
   const restoreLatest = () => {
     void dispatch(restoreLatestBackupAsync())
       .unwrap()
@@ -68,7 +85,7 @@ function App() {
   return (
     <ThemeProvider theme="dark">
       <Confirm
-        message="Import selected games? This will overwrite all data for all selected games."
+        message={confirmMessage}
         {...confirmState}
       />
       <Loading loading={loading} spinnerSize="2rem" overlay>
@@ -142,7 +159,7 @@ function App() {
                   className={style.iconBtn}
                   type="confirm"
                   disabled={!save}
-                  onClick={openConfirm}
+                  onClick={onImport}
                 >
                   <FontIcon icon="upload" />
                   <span>Import</span>

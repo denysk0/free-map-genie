@@ -73,6 +73,27 @@ export const importSelectedSave = createAppAsyncThunk(
   }
 );
 
+export const describeImportSelectedSave = createAppAsyncThunk(
+  "saves/describeImport",
+  async (_, { getState, extra: { services } }) => {
+    const state = getState();
+    const save = selectCurrentSave(state);
+    if (!save) {
+      throw new Error("No save selected");
+    }
+    const games = selectSelectedGames(state);
+    const preview = await services.backend.previewImport(games);
+    return [
+      "Import selected games?",
+      `Profile: ${preview.profile.name} (${preview.profile.id})`,
+      ...preview.games.map(
+        (game) => `Game ${game.gameId}: ${game.recordCount} records`
+      ),
+      `Total records to overwrite: ${preview.recordCount}`,
+    ].join("\n");
+  }
+);
+
 export const savesSlice = createSlice({
   name: "saves",
   initialState,

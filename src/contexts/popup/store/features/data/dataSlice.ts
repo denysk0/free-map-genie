@@ -104,6 +104,67 @@ export const openDataManagerAsync = createAppAsyncThunk<void, void>(
   }
 );
 
+export const describeAccountImportAsync = createAppAsyncThunk<string, void>(
+  "data/describeAccountImport",
+  async (_, { extra: { services } }) => {
+    const { gameId } = await services.page.getDataScope();
+    const preview = await services.backend.previewActiveGame(gameId);
+    return [
+      "Import data from your Mapgenie account?",
+      `Profile: ${preview.profile.name} (${preview.profile.id})`,
+      `Game: ${preview.gameId}`,
+      `Existing records to overwrite: ${preview.recordCount}`,
+    ].join("\n");
+  }
+);
+
+export const describeClearMapAsync = createAppAsyncThunk<string, void>(
+  "data/describeClearMap",
+  async (_, { extra: { services } }) => {
+    const { gameId, mapId, locationIds } = await services.page.getDataScope();
+    const preview = await services.backend.previewActiveMap(
+      gameId,
+      mapId,
+      locationIds
+    );
+    return [
+      "Clear all locations for the current map?",
+      `Profile: ${preview.profile.name} (${preview.profile.id})`,
+      `Game: ${preview.gameId}`,
+      `Map: ${preview.mapId ?? "unknown"}`,
+      `Location records to remove: ${preview.recordCount}`,
+    ].join("\n");
+  }
+);
+
+export const describeClearGameAsync = createAppAsyncThunk<string, void>(
+  "data/describeClearGame",
+  async (_, { extra: { services } }) => {
+    const { gameId } = await services.page.getDataScope();
+    const preview = await services.backend.previewActiveGame(gameId);
+    return [
+      "Clear all data for the current game?",
+      `Profile: ${preview.profile.name} (${preview.profile.id})`,
+      `Game: ${preview.gameId}`,
+      `Records to remove: ${preview.recordCount}`,
+    ].join("\n");
+  }
+);
+
+export const describeLatestBackupRestoreAsync = createAppAsyncThunk<string, void>(
+  "data/describeLatestBackupRestore",
+  async (_, { extra: { services } }) => {
+    const preview = await services.backend.previewLatestBackupRestore();
+    return [
+      "Restore the latest automatic backup?",
+      `Profile: ${preview.profile.name} (${preview.profile.id})`,
+      `Games: ${preview.gameIds.join(", ") || "none"}`,
+      `Records to restore: ${preview.recordCount}`,
+      "Current data for those games will be backed up first.",
+    ].join("\n");
+  }
+);
+
 export const importFromMapgenieAccountAsync = createAppAsyncThunk<
   DataStatus,
   void,

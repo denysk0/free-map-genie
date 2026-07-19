@@ -3,6 +3,10 @@ import {
   fetchDataStatusAsync,
   fetchPageTypeAsync,
   openDataManagerAsync,
+  describeAccountImportAsync,
+  describeClearGameAsync,
+  describeClearMapAsync,
+  describeLatestBackupRestoreAsync,
   importFromMapgenieAccountAsync,
   clearMapDataAsync,
   clearGameDataAsync,
@@ -56,6 +60,7 @@ export const Data = ({}: Data.Props) => {
         </Button>
         <DataAction
           message="Import data from your Mapgenie account? This will overwrite your current game data."
+          getMessage={() => dispatch(describeAccountImportAsync()).unwrap()}
           text="Import from Mapgenie account"
           icon="person-import"
           action={importFromMapgenieAccountAsync}
@@ -75,6 +80,7 @@ export const Data = ({}: Data.Props) => {
         />
         <DataAction
           message="Restore the latest automatic backup? Current data for its games will be backed up first."
+          getMessage={() => dispatch(describeLatestBackupRestoreAsync()).unwrap()}
           text="Restore latest backup"
           icon="upload"
           action={restoreLatestBackupAsync}
@@ -82,6 +88,7 @@ export const Data = ({}: Data.Props) => {
         />
         <DataAction
           message="Clear all locations for the current map? This action cannot be undone."
+          getMessage={() => dispatch(describeClearMapAsync()).unwrap()}
           text="Clear current map"
           type="cancel"
           icon="trash"
@@ -90,6 +97,7 @@ export const Data = ({}: Data.Props) => {
         />
         <DataAction
           message="Clear all data for the current game? This action cannot be undone."
+          getMessage={() => dispatch(describeClearGameAsync()).unwrap()}
           text="Clear current game"
           type="cancel"
           icon="trash"

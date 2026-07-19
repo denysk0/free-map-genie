@@ -8,6 +8,7 @@ import type { FmgIconsId } from "@/common/icons";
 
 export const DataAction = ({
   message,
+  getMessage,
   text,
   action,
   type,
@@ -16,6 +17,7 @@ export const DataAction = ({
 }: DataAction.Props) => {
   const dispatch = useAppDispatch();
   const submitted = React.useRef(false);
+  const [currentMessage, setCurrentMessage] = React.useState(message);
 
   const { state, open } = useConfirm((accepted) => {
     if (!accepted || submitted.current) return;
@@ -25,14 +27,30 @@ export const DataAction = ({
     });
   });
 
+  React.useEffect(() => {
+    setCurrentMessage(message);
+  }, [message]);
+
+  const onClick = React.useCallback(() => {
+    const loadMessage = getMessage ? getMessage() : Promise.resolve(message);
+    void loadMessage
+      .then((value) => {
+        setCurrentMessage(value);
+        open();
+      })
+      .catch((error) => {
+        logger.error("Failed to prepare confirmation", error);
+      });
+  }, [getMessage, message, open]);
+
   return (
     <>
-      <Confirm message={message} {...state} />
+      <Confirm message={currentMessage} {...state} />
       <Button
         className={style.btn}
         type={type}
         disabled={disabled}
-        onClick={open}
+        onClick={onClick}
       >
         <FontIcon icon={icon} className={style.icon} />
         <span>{text}</span>
@@ -44,6 +62,7 @@ export const DataAction = ({
 namespace DataAction {
   export interface Props {
     message: string;
+    getMessage?: () => Promise<string>;
     text: string;
     icon: FmgIconsId;
     action: () => any;
