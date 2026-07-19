@@ -3,6 +3,7 @@ import { AbstractRepository } from "./abstract";
 import type { UserData } from "../../../format";
 
 export type BackupOperation =
+  | "schema-upgrade"
   | "account-import"
   | "file-import"
   | "clear-map"
@@ -19,7 +20,7 @@ export interface BackupModelV1 {
   recordCount: number;
   checksum: string;
   formatVersion: 3;
-  schemaVersion: 3;
+  schemaVersion: number;
   extensionVersion: string;
   games: Record<string, UserData>;
 }

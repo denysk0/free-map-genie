@@ -1,4 +1,5 @@
 import { AbstractRepository } from "./abstract";
+import { assertPresetOrderOwnership } from "../../../ownership";
 
 import type { Key } from "../../../key";
 
@@ -49,9 +50,7 @@ export class PresetsOrderingRepositoryV1 extends AbstractRepository<
   public async deleteForKey(key: Key, id: number) {
     const ordering = await this.table.get([id, key.userId]);
     if (!ordering) return;
-    if (ordering.game_id !== key.gameId) {
-      throw new Error("Preset does not belong to the active game");
-    }
+    assertPresetOrderOwnership(key, ordering);
     await this.table.delete([id, key.userId]);
   }
 

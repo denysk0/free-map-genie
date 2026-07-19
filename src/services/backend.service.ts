@@ -13,10 +13,19 @@ import { normalizeStorageError } from "@/common/storage/databases/dexie/errors";
 
 import { MapgenieService } from "./mapgenie.service";
 
-import { Key, type UserData } from "@/common/storage";
+import {
+  Key,
+  countUserDataRecords,
+  type UserData,
+} from "@/common/storage";
 import { validatePresetOrdering } from "@/common/storage/ownership";
 import type { Bookmark } from "@/common/bookmark";
 import type { BackupOperation } from "@/common/storage/databases/dexie/repositories";
+
+interface ScopedProfileSummary {
+  id: number;
+  name: string;
+}
 
 class BackendService {
   private readonly migrator = new Migrator();
@@ -117,6 +126,37 @@ class BackendService {
   ) {
     const profile = await this.ensureActiveProfile();
     return this.database.createBackup(profile.id, gameIds, operation);
+  }
+
+  private toProfileSummary(profile: { id: number; name: string }): ScopedProfileSummary {
+    return {
+      id: profile.id,
+      name: profile.name,
+    };
+  }
+
+  private async withRollback<T>(
+    userId: number,
+    gameIds: number[],
+    operation: BackupOperation,
+    callback: () => Promise<T>
+  ) {
+    const backup = await this.database.createBackup(userId, gameIds, operation);
+    try {
+      return await callback();
+    } catch (error) {
+      try {
+        await this.database.import(userId, backup.games);
+      } catch (recoveryError) {
+        const failure = toDiagnosticMessage(error, "Operation failed");
+        const recovery = toDiagnosticMessage(
+          recoveryError,
+          "Automatic recovery failed"
+        );
+        throw new Error(`${failure}. ${recovery}.`);
+      }
+      throw error;
+    }
   }
 
   private async storageOperation<T>(
@@ -263,10 +303,11 @@ class BackendService {
     const user = await this.trackRead("account import read", () =>
       this.mapgenie.fetchUser(key.gameId)
     );
-    await this.trackWrite("account import backup", () =>
-      this.database.createBackup(key.userId, [key.gameId], "account-import")
+    await this.trackWrite("account import", () =>
+      this.withRollback(key.userId, [key.gameId], "account-import", () =>
+        this.database.importMapgenie(key, user)
+      )
     );
-    await this.database.importMapgenie(key, user);
   }
 
   public async importActiveGameFromMapgenieAccount(gameId: number) {
@@ -285,10 +326,11 @@ class BackendService {
     }
 
     const gameIds = Object.keys(games).map(Number);
-    await this.trackWrite("file import backup", () =>
-      this.database.createBackup(user.id, gameIds, "file-import")
+    return this.trackWrite("file import", () =>
+      this.withRollback(user.id, gameIds, "file-import", () =>
+        this.database.import(user.id, games)
+      )
     );
-    return this.database.import(user.id, games);
   }
 
   public async export(userId: number, gameId?: number) {
@@ -335,6 +377,57 @@ class BackendService {
         extensionVersion,
       })
     );
+  }
+
+  public async previewImport(games: Record<number, UserData>) {
+    const profile = await this.ensureActiveProfile();
+    const entries = Object.entries(games).map(([gameId, data]) => ({
+      gameId: Number(gameId),
+      recordCount: countUserDataRecords(data),
+    }));
+    return {
+      profile: this.toProfileSummary(profile),
+      games: entries,
+      recordCount: entries.reduce((total, game) => total + game.recordCount, 0),
+    };
+  }
+
+  public async previewActiveGame(gameId: number) {
+    const profile = await this.ensureActiveProfile();
+    const games = await this.database.export(profile.id, gameId);
+    const data = games[String(gameId)];
+    return {
+      profile: this.toProfileSummary(profile),
+      gameId,
+      recordCount: data ? countUserDataRecords(data) : 0,
+    };
+  }
+
+  public async previewActiveMap(
+    gameId: number,
+    mapId: number | null,
+    locationIds: number[]
+  ) {
+    const profile = await this.ensureActiveProfile();
+    return {
+      profile: this.toProfileSummary(profile),
+      gameId,
+      mapId,
+      recordCount: locationIds.length,
+    };
+  }
+
+  public async previewLatestBackupRestore() {
+    const profile = await this.ensureActiveProfile();
+    const [backup] = await this.database.listBackups(profile.id);
+    if (!backup) {
+      throw new Error("No backup available");
+    }
+    return {
+      profile: this.toProfileSummary(profile),
+      gameIds: backup.gameIds,
+      recordCount: backup.recordCount,
+    };
   }
 
   public async restoreActiveBackup(id: string) {

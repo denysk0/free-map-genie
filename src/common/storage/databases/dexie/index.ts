@@ -1,6 +1,8 @@
 import Dexie from "dexie";
 import { nanoid } from "nanoid";
 import async from "@/common/async";
+import { countGamesRecords } from "@/common/storage/count";
+import { UserDataSchema } from "@/common/storage/format";
 
 import { Repositories } from "./repositories";
 import { ExportHelper } from "./exportHelper";
@@ -13,6 +15,9 @@ import type {
   BackupModelV1,
   BackupOperation,
 } from "./repositories";
+
+const FORMAT_VERSION = 3 as const;
+const SCHEMA_VERSION = 4 as const;
 
 export class DexieDatabase implements Database {
   private readonly dexie = new Dexie("fmg:database");
@@ -224,6 +229,7 @@ export class DexieDatabase implements Database {
   }
 
   public async import(userId: number, games: Record<Id, UserData>) {
+    const validatedGames = this.validateGames(games);
     try {
       await this.dexie.transaction(
         "rw",
@@ -233,7 +239,7 @@ export class DexieDatabase implements Database {
         this.presetsOrdering.table,
         this.notes.table,
         async () => {
-          for (const [gameId, data] of Object.entries(games)) {
+          for (const [gameId, data] of Object.entries(validatedGames)) {
             const key = {
               gameId: Number(gameId),
               userId,
@@ -261,8 +267,8 @@ export class DexieDatabase implements Database {
           gameIds: [],
           recordCount: 0,
           checksum,
-          formatVersion: 3,
-          schemaVersion: 3,
+          formatVersion: FORMAT_VERSION,
+          schemaVersion: SCHEMA_VERSION,
           extensionVersion: import.meta.env.PKG_VERSION,
           games: {},
         };
@@ -278,19 +284,7 @@ export class DexieDatabase implements Database {
   }
 
   public async importMapgenie(key: Key, user: MG.Api.UserFull) {
-    const locations = Object.fromEntries(
-      user.locations.map((locId) => [locId, true])
-    );
-    const trackedCategoryIds = user.tracked_category_ids;
-    const notes = user.notes;
-
-    await this.setData(key, {
-      locations,
-      trackedCategoryIds,
-      notes,
-      presetOrdering: [],
-      presets: [],
-    });
+    await this.setData(key, this.createMapgenieImport(user));
   }
 
   public async export(userId: number, gameId?: number) {
@@ -323,67 +317,31 @@ export class DexieDatabase implements Database {
     ).join("");
   }
 
+  private createMapgenieImport(user: MG.Api.UserFull) {
+    return this.validateUserData({
+      locations: Object.fromEntries(user.locations.map((locId) => [locId, true])),
+      trackedCategoryIds: user.tracked_category_ids,
+      notes: user.notes,
+      presetOrdering: [],
+      presets: [],
+    });
+  }
+
   private recordCount(games: Record<string, UserData>) {
-    return Object.values(games).reduce(
-      (total, game) =>
-        total +
-        Object.keys(game.locations).length +
-        game.trackedCategoryIds.length +
-        game.presets.length +
-        game.presetOrdering.length +
-        game.notes.length,
-      0
-    );
+    return countGamesRecords(games);
+  }
+
+  private validateUserData(value: unknown): UserData {
+    return UserDataSchema.parse(value);
   }
 
   private validateGames(games: Record<string, UserData>) {
-    const isRecord = (value: unknown): value is Record<string, unknown> =>
-      typeof value === "object" && value !== null && !Array.isArray(value);
-    const isNumberArray = (value: unknown) =>
-      Array.isArray(value) && value.every((item) => Number.isSafeInteger(item));
-    const isPreset = (value: unknown) =>
-      isRecord(value) &&
-      typeof value.id === "number" &&
-      Number.isSafeInteger(value.id) &&
-      typeof value.title === "string" &&
-      isNumberArray(value.categories) &&
-      (value.order === undefined ||
-        (typeof value.order === "number" && Number.isSafeInteger(value.order)));
-    const isNote = (value: unknown) =>
-      isRecord(value) &&
-      typeof value.id === "string" &&
-      typeof value.title === "string" &&
-      typeof value.description === "string" &&
-      (value.color === null || typeof value.color === "string") &&
-      typeof value.latitude === "number" &&
-      Number.isFinite(value.latitude) &&
-      typeof value.longitude === "number" &&
-      Number.isFinite(value.longitude) &&
-      typeof value.user_id === "number" &&
-      Number.isSafeInteger(value.user_id) &&
-      typeof value.map_id === "number" &&
-      Number.isSafeInteger(value.map_id) &&
-      typeof value.created_at === "string";
-    const isUserData = (value: unknown): value is UserData =>
-      isRecord(value) &&
-      isRecord(value.locations) &&
-      Object.entries(value.locations).every(
-        ([id, found]) => Number.isSafeInteger(Number(id)) && found === true
-      ) &&
-      isNumberArray(value.trackedCategoryIds) &&
-      Array.isArray(value.presets) &&
-      value.presets.every(isPreset) &&
-      isNumberArray(value.presetOrdering) &&
-      Array.isArray(value.notes) &&
-      value.notes.every(isNote);
-
     return Object.fromEntries(
       Object.entries(games).map(([gameId, data]) => {
         if (!Number.isSafeInteger(Number(gameId)) || Number(gameId) <= 0) {
           throw new Error("Invalid backup game ID");
         }
-        if (!isUserData(data)) throw new Error("Invalid backup game data");
-        return [gameId, data];
+        return [gameId, this.validateUserData(data)];
       })
     ) as Record<string, UserData>;
   }
@@ -412,8 +370,8 @@ export class DexieDatabase implements Database {
       gameIds: Object.keys(games).map(Number),
       recordCount: this.recordCount(games),
       checksum: await this.checksum(games),
-      formatVersion: 3,
-      schemaVersion: 3,
+      formatVersion: FORMAT_VERSION,
+      schemaVersion: SCHEMA_VERSION,
       extensionVersion: import.meta.env.PKG_VERSION,
       games,
     };
@@ -430,8 +388,8 @@ export class DexieDatabase implements Database {
     const backup = await this.backups.table.get(id);
     if (
       !backup ||
-      backup.formatVersion !== 3 ||
-      backup.schemaVersion !== 3
+      backup.formatVersion !== FORMAT_VERSION ||
+      backup.schemaVersion > SCHEMA_VERSION
     ) {
       throw new Error("Backup not found or unsupported");
     }

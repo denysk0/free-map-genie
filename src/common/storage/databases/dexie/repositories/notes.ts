@@ -1,5 +1,5 @@
 import { AbstractRepository } from "./abstract";
-import { sanitizeNoteUpdates } from "../../../ownership";
+import { assertNoteOwnership, sanitizeNoteUpdates } from "../../../ownership";
 
 import type { Key } from "../../../key";
 import { nanoid } from "nanoid";
@@ -93,9 +93,7 @@ export class NotesRepositoryV1 extends AbstractRepository<NoteModelV1, string> {
   public async deleteForKey(key: Key, id: string) {
     const note = await this.table.get(id);
     if (!note) return;
-    if (note.game_id !== key.gameId || note.user_id !== key.userId) {
-      throw new Error("Note does not belong to the active profile");
-    }
+    assertNoteOwnership(key, note);
     await this.table.delete(id);
   }
 
@@ -106,9 +104,7 @@ export class NotesRepositoryV1 extends AbstractRepository<NoteModelV1, string> {
   ) {
     const note = await this.table.get(id);
     if (!note) return 0;
-    if (note.game_id !== key.gameId || note.user_id !== key.userId) {
-      throw new Error("Note does not belong to the active profile");
-    }
+    assertNoteOwnership(key, note);
     return this.table.update(id, sanitizeNoteUpdates(updates));
   }
 

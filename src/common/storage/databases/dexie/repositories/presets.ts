@@ -1,4 +1,5 @@
 import { AbstractRepository } from "./abstract";
+import { assertPresetOwnership } from "../../../ownership";
 
 import type { Key } from "../../../key";
 
@@ -59,9 +60,7 @@ export class PresetsRepositoryV1 extends AbstractRepository<
   public async deleteForKey(key: Key, id: number) {
     const preset = await this.table.get(id);
     if (!preset) return;
-    if (preset.game_id !== key.gameId || preset.user_id !== key.userId) {
-      throw new Error("Preset does not belong to the active profile");
-    }
+    assertPresetOwnership(key, preset);
     await this.table.delete(id);
   }
 
