@@ -11,7 +11,7 @@ import { LazyGetter } from "lazy-get-decorator";
 export class MapPage extends Page {
   private client = new Client();
   private ui = new UI();
-  private readonly timers = new Set<number>();
+  private requestedMapId: number | null | undefined;
   private readonly onLocationMarked = (e: CustomEvent<Client.LocationEvent>) => {
     window.dispatchEvent(
       new CustomEvent<Client.LocationEvent>("locationMarked", {
@@ -280,8 +280,58 @@ export class MapPage extends Page {
   @LazyGetter()
   private get fmgMapId() {
     const urlParams = new URLSearchParams(window.location.search);
-    const mapIdParmam = urlParams.get("fmgMapId") ?? undefined;
-    return mapIdParmam ? Number(mapIdParmam) : null;
+    const rawMapId = urlParams.get("fmgMapId");
+    if (rawMapId === null) {
+      this.requestedMapId = null;
+      return null;
+    }
+
+    const mapId = Number(rawMapId);
+    if (!Number.isSafeInteger(mapId) || mapId <= 0) {
+      throw new Error("Requested map is invalid");
+    }
+
+    this.requestedMapId = mapId;
+    return mapId;
+  }
+
+  private requireCurrentMap() {
+    const rawGameId = window.game?.id;
+    if (typeof rawGameId !== "number" || !Number.isSafeInteger(rawGameId)) {
+      throw new Error("Current game is unavailable");
+    }
+    const gameId: number = rawGameId;
+    if (gameId <= 0) {
+      throw new Error("Current game is unavailable");
+    }
+
+    const map = window.mapData?.map;
+    const rawMapId = map?.id;
+    if (typeof rawMapId !== "number" || !Number.isSafeInteger(rawMapId)) {
+      throw new Error("Current map is unavailable");
+    }
+    const mapId: number = rawMapId;
+    if (mapId <= 0) {
+      throw new Error("Current map is unavailable");
+    }
+    if (!map) {
+      throw new Error("Current map is unavailable");
+    }
+
+    const maps = window.mapData?.maps ?? [];
+    if (maps.length > 0 && !maps.some((entry) => entry.id === mapId)) {
+      throw new Error("Current map is not valid for this game");
+    }
+
+    const invalidLocation = (window.mapData?.locations ?? []).find(
+      (location) =>
+        !Number.isSafeInteger(location.id) || location.id <= 0
+    );
+    if (invalidLocation) {
+      throw new Error("Current map contains invalid locations");
+    }
+
+    return map;
   }
 
   private async loadMapDataForMapId(mapId: number) {
@@ -319,11 +369,11 @@ export class MapPage extends Page {
 
   private async loadRemoteMapData() {
     try {
-      // If MapGenie's data API blocks a request, still boot the page's own map.
       await this.loadMapData();
       await this.loadHeatmaps();
     } catch (err) {
       logger.error("Failed to load pro map data, loading map anyway.", err);
+      this.requestedMapId = null;
     }
   }
 
@@ -340,17 +390,25 @@ export class MapPage extends Page {
     }
   }
 
-  private restoreFmgMapId() {
-    if (this.fmgMapId !== null) {
-      const params = new URLSearchParams();
-      params.set("fmgMapId", this.fmgMapId.toString());
-
-      window.history.replaceState(
-        {},
-        document.title,
-        `${window.location.pathname}?${params}`
-      );
+  private syncMapUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const currentMap = this.requireCurrentMap();
+    if (
+      this.requestedMapId !== null &&
+      this.requestedMapId !== undefined &&
+      currentMap.id === this.requestedMapId
+    ) {
+      params.set("fmgMapId", String(this.requestedMapId));
+    } else {
+      params.delete("fmgMapId");
     }
+
+    const search = params.toString();
+    const url = search
+      ? `${window.location.pathname}?${search}`
+      : window.location.pathname;
+
+    window.history.replaceState({}, document.title, url);
   }
 
   private async login() {
@@ -389,6 +447,29 @@ export class MapPage extends Page {
     }
   }
 
+  private refreshPageState() {
+    const store = window.store;
+    if (store) {
+      const state = store.getState();
+      const foundCount = Object.values(state.user.foundLocations ?? {}).filter(
+        Boolean
+      ).length;
+
+      store.dispatch({
+        type: "MG:USER:UPDATE_FOUND_LOCATIONS_COUNT",
+        meta: { count: foundCount },
+      } as any);
+      store.dispatch({
+        type: "MG:USER:UPDATE_CATEGORY_PROGRESS",
+        meta: undefined,
+      } as any);
+    }
+
+    window.mapManager?.popup?._update?.();
+    window.mapManager?.autoPanPopup?.();
+    window.mapManager?.map?.resize?.();
+  }
+
   public health(): PageHealth {
     return {
       clientKey: this.client.isLoggedIn ? "healthy" : "unavailable",
@@ -398,13 +479,18 @@ export class MapPage extends Page {
 
   public async start() {
     this.assertActive();
+    await waitForProperty(window, "game", 10000, this.signal);
     await waitForProperty(window, "mapData", 10000, this.signal);
+    await this.client.openStorage();
+    this.assertActive();
+    this.requireCurrentMap();
 
     await this.setupUser();
 
     // Load map data and heatmaps for pro maps and maps with heatmaps
     await this.loadRemoteMapData();
     this.assertActive();
+    this.requireCurrentMap();
 
     // MapGenie stores tracked categories per game. Only pass categories that
     // exist on this map or its map script may fail during initialization.
@@ -457,41 +543,19 @@ export class MapPage extends Page {
     if (persistenceReady) {
       await this.installRequestInterceptor();
       await this.syncSavedLocationsToMap();
+      this.refreshPageState();
     }
 
     this.setupEventListeners();
     await this.ui.mount();
 
-    // Restore fmgMapId param on pro maps
-    this.restoreFmgMapId();
-
-    this.forceProUiRefresh();
-  }
-
-  private forceProUiRefresh() {
-    const fire = () => {
-      try {
-        document.dispatchEvent(new Event("visibilitychange"));
-        window.dispatchEvent(new Event("focus"));
-        window.dispatchEvent(new Event("resize"));
-      } catch {}
-    };
-    fire();
-    [600, 1800].forEach((delay) => {
-      const timer = window.setTimeout(() => {
-        this.timers.delete(timer);
-        if (!this.signal.aborted) fire();
-      }, delay);
-      this.timers.add(timer);
-    });
+    this.syncMapUrl();
   }
 
   public stop() {
     super.stop();
     this.client.off("locationMarked", this.onLocationMarked);
     this.client.uninstallInterceptor();
-    this.timers.forEach((timer) => window.clearTimeout(timer));
-    this.timers.clear();
     this.ui.unmount();
   }
 
