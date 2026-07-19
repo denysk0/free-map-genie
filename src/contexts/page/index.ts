@@ -137,6 +137,9 @@ export default defineUnlistedScript(async () => {
     );
   };
 
+  // Confirms injection to the content script. Full init reports separately.
+  publishStatus("ready");
+
   const stopPage = async () => {
     if (stopped) return;
     stopped = true;

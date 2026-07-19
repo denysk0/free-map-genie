@@ -105,9 +105,7 @@ export default defineContentScript({
       await extension.mountLoadingOverlay();
       overlayMounted = true;
       await extension.mountPopup();
-      window.addEventListener(PAGE_STATUS_EVENT, onPageStatus as EventListener, {
-        once: true,
-      });
+      window.addEventListener(PAGE_STATUS_EVENT, onPageStatus as EventListener);
       await injectScript("/page.js", { keepInDom: true });
       statusTimeout = window.setTimeout(() => {
         statusTimeout = undefined;

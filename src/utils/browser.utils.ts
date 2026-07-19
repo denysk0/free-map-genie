@@ -36,14 +36,27 @@ export class BrowserUtils {
   }
 }
 
+// Styles are optional. A missing load event must never block a UI surface.
 export const injectStyle = async (path: PublicPathLike) => {
-  return new Promise<void>((resolve, reject) => {
-    $("<link />", {
-      rel: "stylesheet",
-      href: browser.runtime.getURL(path),
-    })
-      .appendTo("head")
-      .on("load", () => resolve())
-      .on("error", (e: any) => reject(e));
+  return new Promise<void>((resolve) => {
+    const link = document.createElement("link");
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+
+    const timer = window.setTimeout(done, 3000);
+
+    link.addEventListener("load", done);
+    link.addEventListener("error", done);
+    link.rel = "stylesheet";
+    link.href = browser.runtime.getURL(path);
+
+    (document.head ?? document.documentElement).append(link);
+
+    if ((link.sheet as CSSStyleSheet | null) !== null) done();
   });
 };
