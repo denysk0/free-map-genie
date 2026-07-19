@@ -8,54 +8,72 @@
 </p>
 
 Fork of Free Map Genie with a substantial rework of the extension internals.
-Orion (WebKit) support on iPadOS is one of the results, not the whole scope.
-
-Main areas of work:
-
-- Storage. The dexie backend runs in the background script, so a single database
-  is shared across all MapGenie domains instead of a per site database behind an
-  iframe.
-- Messaging. The page bridge is a narrow validated protocol with session binding
-  and replay rejection. Privileged actions stay out of the page context.
-- Data safety. Backups carry revision metadata, restore is verified, and
-  destructive operations are scoped to a profile, game or map.
-- Reliability. Deterministic startup and teardown, bounded reconnect, explicit
-  database open and close handling, quota and transaction error reporting.
-- Browser support. No `declarativeNetRequest`, `webRequest` or offscreen
-  documents are required. Only the `storage` permission is used, which is what
-  makes the WebKit build possible.
-
-## Install
-
-Firefox needs a signed package. Orion does not require signing, so the built
-package can be loaded directly.
-
-## Build
-
-Needs Node 20.
-
-```sh
-npm install --legacy-peer-deps
-npx wxt zip -b firefox
-```
-
-The package lands in `.output/fmg-<version>-firefox.zip`. Rename it to `.xpi`.
-
-## Orion quirks
-
-WebKit things that bit us, in case they come back:
-
-- `injectScript` must use `{ keepInDom: true }`, or Orion cancels a `<script>`
-  that is removed right after insertion.
-- Runtime CSS fetches must not throw or hang (see `src/common/ui/css.ts`).
-  `res.url` is empty for extension resources on WebKit.
-- Pro flags are locked before the page scripts run, from an injected script
-  (`earlylock-inject.ts`) that keeps its tag in the DOM.
-- On a cold load the category selector can render before pro applies. A
-  focus and visibility refresh after the map loads fixes it.
+Storage, messaging, data safety and startup behavior were reworked. Orion
+(WebKit) support is one of the results, not the whole scope.
 
 Fork of [NR2BJ/free-map-genie](https://github.com/NR2BJ/free-map-genie), itself
 a fork of [V1P3R-FMG/free-map-genie](https://github.com/V1P3R-FMG/free-map-genie).
+This fork lives at
+[denysk0/free-map-genie](https://github.com/denysk0/free-map-genie).
+
+The code currently targets Firefox and Orion. Firefox needs a signed package.
+Orion can load a built package directly.
+
+What is different in this fork:
+
+- Storage lives in the extension origin, not in a MapGenie site origin iframe.
+- One Dexie database named `fmg:database` is shared across all supported
+  MapGenie domains.
+- The Firefox extension ID is fixed to
+  `free-map-genie@denysk0.github.io` so the storage origin stays stable.
+- The extension uses only the `storage` permission.
+- The code does not use `declarativeNetRequest`, `webRequest`, or offscreen
+  documents.
+
+Documentation:
+
+- [Storage, profiles, import, export, and recovery](docs/storage-and-data.md)
+- [Manual move from an existing NR2BJ install](docs/manual-migration.md)
+- [Compatibility and known issues](docs/compatibility.md)
+- [Build and release verification](docs/build-and-release.md)
+- [Privacy](docs/privacy.md)
+
+## Install
+
+- Firefox requires a signed `.xpi`.
+- Orion does not require signing. A built package can be loaded directly.
+
+## Build
+
+The current repo scripts are:
+
+```sh
+npm run build
+npm run build:firefox
+npm run zip
+npm run zip:firefox
+npm run verify:package
+```
+
+Notes:
+
+- `build` and `zip` are the non-Firefox targets currently defined in
+  `package.json`.
+- `build:firefox` and `zip:firefox` build the Firefox package.
+- There is no dedicated `build:orion` or `zip:orion` script today.
+- A specific Node.js version is not declared in `package.json`. Verification is
+  pending.
+
+## Current limits
+
+- Automatic migration from an existing NR2BJ install is not implemented.
+- The popup `connected` label is only a page ping. It is not a full health
+  report.
+- The data manager `Storage check` reports storage self-test status and whether
+  the browser reports persistent or best effort storage. It does not export a
+  diagnostic report.
+- Verified browser and OS version numbers are not documented in source. Version
+  verification is pending.
 
 ---
 
