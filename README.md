@@ -7,30 +7,51 @@
   <img src="https://img.shields.io/badge/built%20with-WXT-67D74E?logo=vite&logoColor=white" alt="WXT">
 </p>
 
-Fork of Free Map Genie with a substantial rework of the extension internals.
-Storage, messaging, data safety and startup behavior were reworked. Orion
-(WebKit) support is one of the results, not the whole scope.
+Fork of Free Map Genie. The reason this fork exists is the Orion browser on
+iPadOS: the upstream extension relies on `declarativeNetRequest`, `webRequest`
+and offscreen documents, none of which Orion has. Making it work there meant
+reworking storage, messaging and startup, so those changed too.
 
 Fork of [NR2BJ/free-map-genie](https://github.com/NR2BJ/free-map-genie), itself
 a fork of [V1P3R-FMG/free-map-genie](https://github.com/V1P3R-FMG/free-map-genie).
 This fork lives at
 [denysk0/free-map-genie](https://github.com/denysk0/free-map-genie).
 
-The code currently targets Firefox and Orion. Firefox needs a signed package.
-Orion can load a built package directly.
+What is different:
 
-What is different in this fork:
+- Storage lives in the extension origin, not in a MapGenie site origin iframe,
+  so one database is shared across all supported MapGenie domains.
+- The extension uses only the `storage` and `tabs` permissions.
+- No `declarativeNetRequest`, `webRequest` or offscreen documents.
 
-- Storage lives in the extension origin, not in a MapGenie site origin iframe.
-- One Dexie database named `fmg:database` is shared across all supported
-  MapGenie domains.
-- The Firefox extension ID is fixed to
-  `free-map-genie@denysk0.github.io` so the storage origin stays stable.
-- The extension uses only the `storage` permission.
-- The code does not use `declarativeNetRequest`, `webRequest`, or offscreen
-  documents.
+## Install
 
-Documentation:
+Releases contain a package for each browser.
+
+**Orion (iPadOS)**: load `-orion.xpi` directly. Orion does not require signing.
+
+**Chrome**: unpack `-chrome.zip` and load it at `chrome://extensions` with
+developer mode enabled.
+
+**Firefox**: the `-firefox.xpi` is not signed, and release Firefox refuses
+unsigned add-ons. Either load it temporarily at
+`about:debugging#/runtime/this-firefox`, which lasts until the browser is
+restarted, or sign your own build through
+[addons.mozilla.org](https://addons.mozilla.org/developers/) and install that.
+
+## Build
+
+Needs Node 20.
+
+```sh
+npm install
+npm run release:build
+```
+
+Packages, a source archive and checksums land in `release-assets/`.
+Use `npm run ci` for lint, typecheck, tests and builds.
+
+## Documentation
 
 - [Storage, profiles, import, export, and recovery](docs/storage-and-data.md)
 - [Manual move from an existing NR2BJ install](docs/manual-migration.md)
@@ -38,41 +59,13 @@ Documentation:
 - [Build and release verification](docs/build-and-release.md)
 - [Privacy](docs/privacy.md)
 
-## Install
-
-- Firefox requires a signed `.xpi`.
-- Orion does not require signing. A built package can be loaded directly.
-
-## Build
-
-The current repo scripts are:
-
-```sh
-npm run build:orion
-npm run build:firefox
-npm run build:all
-npm run release:build
-npm run verify:package
-npm run ci
-```
-
-Notes:
-
-- `build:orion` uses WXT's Safari target. `build:firefox` builds the Firefox
-  package.
-- `release:build` writes packages, a source archive and checksums into
-  `release-assets/`.
-- `ci` runs lint, typecheck, tests and both builds.
-- A specific Node.js version is not declared in `package.json`. The repo
-  `.nvmrc` asks for Node 20.
-
 ## Current limits
 
 - Automatic migration from an existing NR2BJ install is not implemented.
-- Verified browser and OS version numbers are not documented in source. Version
-  verification is pending.
-- The packaged release artifact has not been installed and smoke tested from the
-  built package yet.
+  Manual export and import is the supported path.
+- Tested browser and OS versions are not recorded yet.
+- On Chrome the extension ID is not pinned, so a reinstall can change the
+  storage origin. Firefox and Orion use a fixed ID.
 
 ---
 
