@@ -7,14 +7,19 @@ import { WindowManager } from "@/common/windowManager";
 class BackgroundService {
   private readonly windowManager = new WindowManager();
 
+  // Stagger reloads so several open tabs do not hit MapGenie at once.
   private scheduleTabReloads(tabIds: number[]) {
-    setTimeout(() => {
-      for (const tabId of tabIds) {
-        void browser.tabs.reload(tabId).catch((error) => {
-          logger.error("Failed to reload a MapGenie tab.", error);
-        });
-      }
-    }, 100);
+    const spacing = 400;
+    tabIds.forEach((tabId, index) => {
+      setTimeout(
+        () => {
+          void browser.tabs.reload(tabId).catch((error) => {
+            logger.error("Failed to reload a MapGenie tab.", error);
+          });
+        },
+        100 + index * spacing
+      );
+    });
   }
 
   public async getActiveTab(): Promise<Browser.tabs.Tab | undefined> {
