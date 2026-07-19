@@ -99,6 +99,8 @@ export const loadStorageState = async <S extends Partial<StorageState>>(
 ) => {
   const resolvedState = await resolveStorageState(storageState);
 
+  if (!resolvedState) return;
+
   if (resolvedState.cookies) {
     await context.addCookies(resolvedState.cookies);
   }
