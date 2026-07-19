@@ -389,6 +389,13 @@ export class MapPage extends Page {
     }
   }
 
+  public health() {
+    return {
+      clientKey: this.client.isLoggedIn ? "healthy" : "unavailable",
+      interceptor: this.client.hasInterceptor ? "healthy" : "initializing",
+    };
+  }
+
   public async start() {
     this.assertActive();
     await waitForProperty(window, "mapData", 10000, this.signal);

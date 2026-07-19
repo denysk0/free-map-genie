@@ -13,6 +13,13 @@ export abstract class Page {
 
   public abstract info(): Record<string, any> | Promise<Record<string, any>>;
 
+  public health() {
+    return {
+      clientKey: "unavailable" as const,
+      interceptor: "unavailable" as const,
+    };
+  }
+
   public dataScope() {
     return {
       mapId: window.mapData?.map.id ?? null,

@@ -1,5 +1,11 @@
 import { nanoid } from "nanoid";
 import { DexieDatabase } from "@/common/storage/databases";
+import {
+  DiagnosticRingBuffer,
+  HealthRegistry,
+  mergeHealthSnapshots,
+  toDiagnosticMessage,
+} from "@/common/diagnostics";
 import { Migrator } from "@/common/storage/migrator";
 import { createService, type ProxiedObject } from "@/common/messaging";
 import { getAuthToken, setAuthToken } from "@/common/auth";
@@ -15,16 +21,93 @@ import type { BackupOperation } from "@/common/storage/databases/dexie/repositor
 class BackendService {
   private readonly migrator = new Migrator();
   private readonly database = new DexieDatabase();
+  private readonly health = new HealthRegistry();
+  private readonly issues = new DiagnosticRingBuffer();
 
   private readonly mapgenie = new MapgenieService();
 
+  public constructor() {
+    this.health.set("database", "initializing", "Waiting for storage");
+    this.health.set("activeProfile", "initializing", "Waiting for profile");
+    this.health.set("lastRead", "unavailable", null);
+    this.health.set("lastWrite", "unavailable", null);
+    this.updatePersistenceHealth();
+  }
+
+  private recordIssue(source: string, error: unknown, fallback: string) {
+    this.issues.push(source, toDiagnosticMessage(error, fallback));
+  }
+
+  private async trackRead<T>(operation: string, callback: () => Promise<T>) {
+    try {
+      const result = await callback();
+      this.health.set("lastRead", "healthy", operation);
+      return result;
+    } catch (error) {
+      this.health.set(
+        "lastRead",
+        "failed",
+        toDiagnosticMessage(error, operation)
+      );
+      this.recordIssue(operation, error, operation);
+      throw error;
+    }
+  }
+
+  private async trackWrite<T>(operation: string, callback: () => Promise<T>) {
+    try {
+      const result = await callback();
+      this.health.set("lastWrite", "healthy", operation);
+      return result;
+    } catch (error) {
+      this.health.set(
+        "lastWrite",
+        "failed",
+        toDiagnosticMessage(error, operation)
+      );
+      this.recordIssue(operation, error, operation);
+      throw error;
+    }
+  }
+
+  private updatePersistenceHealth() {
+    const persisted = typeof navigator.storage?.persisted === "function";
+    const persist = typeof navigator.storage?.persist === "function";
+    const estimate = typeof navigator.storage?.estimate === "function";
+
+    if (!persisted && !persist && !estimate) {
+      this.health.set("persistence", "unavailable", "Storage APIs are unavailable");
+      return;
+    }
+
+    if (persisted) {
+      this.health.set("persistence", "initializing", "Checking storage persistence");
+      return;
+    }
+
+    this.health.set("persistence", "degraded", "Persistence is best effort");
+  }
+
   private async ready() {
-    await this.database.open();
+    try {
+      this.health.set("database", "initializing", "Opening storage");
+      await this.database.open();
+      this.health.set("database", "healthy", "Storage is available");
+    } catch (error) {
+      this.health.set(
+        "database",
+        "failed",
+        toDiagnosticMessage(error, "Storage is unavailable")
+      );
+      this.recordIssue("database.open", error, "Storage open failed");
+      throw error;
+    }
   }
 
   private async getActiveKey(gameId: number) {
     await this.ready();
     const profile = await this.ensureActiveProfile();
+    this.health.set("activeProfile", "healthy", "Active profile is available");
     return new Key(gameId, profile.id);
   }
 
@@ -41,7 +124,7 @@ class BackendService {
     callback: () => Promise<T>
   ) {
     try {
-      return await callback();
+      return await this.trackWrite(operation, callback);
     } catch (error) {
       throw normalizeStorageError(error, operation);
     }
@@ -73,16 +156,84 @@ class BackendService {
   }
 
   public async storageDiagnostic() {
-    const [estimate, persisted] = await Promise.all([
-      this.storageEstimate(),
-      this.isStoragePersisted(),
-    ]);
-    await this.database.selfTest();
+    try {
+      const [estimate, persisted] = await Promise.all([
+        this.storageEstimate(),
+        this.isStoragePersisted(),
+      ]);
+      await this.trackWrite("storage self-test", () => this.database.selfTest());
+      this.health.set(
+        "persistence",
+        persisted ? "healthy" : "degraded",
+        persisted ? "Persistent storage granted" : "Persistence is best effort"
+      );
+      return {
+        available: true,
+        persisted,
+        usage: estimate?.usage ?? null,
+        quota: estimate?.quota ?? null,
+      };
+    } catch (error) {
+      this.recordIssue("storage.diagnostic", error, "Storage diagnostic failed");
+      throw error;
+    }
+  }
+
+  public async getHealthSnapshot() {
+    const snapshot = this.health.snapshot();
+
+    try {
+      const [persisted, profile] = await Promise.all([
+        this.trackRead("storage persistence check", () => this.isStoragePersisted()),
+        this.trackRead("active profile check", () => this.getActiveProfile()),
+      ]);
+
+      this.health.set(
+        "persistence",
+        persisted ? "healthy" : "degraded",
+        persisted ? "Persistent storage granted" : "Persistence is best effort"
+      );
+      this.health.set(
+        "activeProfile",
+        profile ? "healthy" : "unavailable",
+        profile ? "Active profile is available" : "No active profile"
+      );
+    } catch (error) {
+      this.recordIssue("health.snapshot", error, "Health snapshot failed");
+    }
+
+    return mergeHealthSnapshots(snapshot, this.health.snapshot());
+  }
+
+  public async getDiagnosticReport() {
+    const health = await this.getHealthSnapshot();
+    const persisted =
+      typeof navigator.storage?.persisted === "function"
+        ? await this.isStoragePersisted().catch(() => false)
+        : false;
+
     return {
-      available: true,
-      persisted,
-      usage: estimate?.usage ?? null,
-      quota: estimate?.quota ?? null,
+      createdAt: Date.now(),
+      health,
+      recentIssues: this.issues.snapshot(),
+      browser: {
+        userAgent: navigator.userAgent,
+        language: navigator.language,
+        online: navigator.onLine,
+      },
+      extension: {
+        version: import.meta.env.PKG_VERSION,
+      },
+      schema: {
+        formatVersion: 3,
+        schemaVersion: 3,
+      },
+      capabilities: {
+        share: typeof navigator.share === "function",
+        storageEstimate: typeof navigator.storage?.estimate === "function",
+        storagePersist: typeof navigator.storage?.persist === "function",
+        storagePersisted: persisted,
+      },
     };
   }
 
@@ -96,7 +247,9 @@ class BackendService {
       return;
     }
 
-    const userData = await this.mapgenie.fetchUser(gameId);
+    const userData = await this.trackRead("account profile refresh", () =>
+      this.mapgenie.fetchUser(gameId)
+    );
 
     await this.database.profiles.replaceUser(userData.id, userData.username);
   }
@@ -107,11 +260,11 @@ class BackendService {
       throw new Error("User is not logged in");
     }
 
-    const user = await this.mapgenie.fetchUser(key.gameId);
-    await this.database.createBackup(
-      key.userId,
-      [key.gameId],
-      "account-import"
+    const user = await this.trackRead("account import read", () =>
+      this.mapgenie.fetchUser(key.gameId)
+    );
+    await this.trackWrite("account import backup", () =>
+      this.database.createBackup(key.userId, [key.gameId], "account-import")
     );
     await this.database.importMapgenie(key, user);
   }
@@ -132,13 +285,17 @@ class BackendService {
     }
 
     const gameIds = Object.keys(games).map(Number);
-    await this.database.createBackup(user.id, gameIds, "file-import");
+    await this.trackWrite("file import backup", () =>
+      this.database.createBackup(user.id, gameIds, "file-import")
+    );
     return this.database.import(user.id, games);
   }
 
   public async export(userId: number, gameId?: number) {
     await this.ready();
-    const games = await this.database.export(userId, gameId);
+    const games = await this.trackRead("data export", () =>
+      this.database.export(userId, gameId)
+    );
 
     return { userId, games };
   }
@@ -154,7 +311,9 @@ class BackendService {
 
   public async getActiveBackups() {
     const profile = await this.ensureActiveProfile();
-    const backups = await this.database.listBackups(profile.id);
+    const backups = await this.trackRead("backup list", () =>
+      this.database.listBackups(profile.id)
+    );
     return backups.map(
       ({
         id,
@@ -180,14 +339,14 @@ class BackendService {
 
   public async restoreActiveBackup(id: string) {
     const profile = await this.ensureActiveProfile();
-    const backup = await this.database.getVerifiedBackup(id);
+    const backup = await this.trackRead("backup verify", () =>
+      this.database.getVerifiedBackup(id)
+    );
     if (backup.userId !== profile.id) {
       throw new Error("Backup does not belong to the active profile");
     }
-    await this.database.createBackup(
-      profile.id,
-      backup.gameIds,
-      "restore"
+    await this.trackWrite("restore backup", () =>
+      this.database.createBackup(profile.id, backup.gameIds, "restore")
     );
     await this.database.import(profile.id, backup.games);
     return {
@@ -211,7 +370,9 @@ class BackendService {
   }
 
   public async getActiveGameData(gameId: number) {
-    return this.getData(await this.getActiveKey(gameId));
+    return this.trackRead("game data read", async () =>
+      this.getData(await this.getActiveKey(gameId))
+    );
   }
 
   public async markActiveLocationFound(
@@ -357,70 +518,95 @@ class BackendService {
 
   public async getBookmarks() {
     await this.ready();
-    return this.database.bookmarks.get();
+    return this.trackRead("bookmark list", () => this.database.bookmarks.get());
   }
 
   public async addBookmark(bookmark: Omit<Bookmark, "createdAt">) {
     await this.ready();
     const createdAt = new Date().toISOString();
-    await this.database.bookmarks.add({ ...bookmark, createdAt });
+    await this.trackWrite("bookmark add", () =>
+      this.database.bookmarks.add({ ...bookmark, createdAt })
+    );
   }
 
   public async deleteBookmark(url: string) {
     await this.ready();
-    await this.database.bookmarks.delete(url);
+    await this.trackWrite("bookmark delete", () =>
+      this.database.bookmarks.delete(url)
+    );
   }
 
   public async getActiveProfile() {
     await this.ready();
-    return this.database.profiles.getActive();
+    return this.trackRead("active profile read", () =>
+      this.database.profiles.getActive()
+    );
   }
 
   public async ensureActiveProfile() {
     await this.ready();
-    const profiles = await this.database.profiles.get();
+    const profiles = await this.trackRead("profile list", () =>
+      this.database.profiles.get()
+    );
     const activeProfiles = profiles.filter((profile) => profile.active);
     if (activeProfiles.length === 1) return activeProfiles[0];
 
     const profile =
       activeProfiles[0] ??
       profiles[0] ??
-      (await this.database.profiles.addGuest());
-    await this.database.profiles.setActive(profile.id);
+      (await this.trackWrite("guest profile create", () =>
+        this.database.profiles.addGuest()
+      ));
+    await this.trackWrite("profile activation", () =>
+      this.database.profiles.setActive(profile.id)
+    );
+    this.health.set("activeProfile", "healthy", "Active profile is available");
     return { ...profile, active: true };
   }
 
   public async getProfiles() {
     await this.ready();
-    return this.database.profiles.get();
+    return this.trackRead("profile list", () => this.database.profiles.get());
   }
 
   public async addGuestProfile() {
     await this.ready();
-    return this.database.profiles.addGuest();
+    return this.trackWrite("guest profile create", () =>
+      this.database.profiles.addGuest()
+    );
   }
 
   public async deleteGuestProfile(id: number) {
     await this.ready();
-    const profile = (await this.database.profiles.get()).find(
+    const profile = (await this.trackRead("profile list", () =>
+      this.database.profiles.get()
+    )).find(
       (entry) => entry.id === id
     );
     if (!profile || profile.id >= 0) {
       throw new Error("Guest profile not found");
     }
-    await this.database.createBackup(id, undefined, "profile-delete");
-    await this.database.removeProfileData(id);
+    await this.trackWrite("profile delete backup", () =>
+      this.database.createBackup(id, undefined, "profile-delete")
+    );
+    await this.trackWrite("profile delete", () =>
+      this.database.removeProfileData(id)
+    );
     await this.ensureActiveProfile();
     return this.database.profiles.get();
   }
 
   public async setActiveProfile(id: number) {
     await this.ready();
-    const profiles = await this.database.profiles.get();
+    const profiles = await this.trackRead("profile list", () =>
+      this.database.profiles.get()
+    );
     if (!profiles.some((profile) => profile.id === id)) {
       throw new Error("Profile not found");
     }
-    await this.database.profiles.setActive(id);
+    await this.trackWrite("profile activation", () =>
+      this.database.profiles.setActive(id)
+    );
   }
 }
 
