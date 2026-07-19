@@ -81,6 +81,9 @@ export const profilesSlice = createSlice({
       .addCase(getProfilesAsync.pending, (state) => {
         state.loading = true;
       })
+      .addCase(getProfilesAsync.rejected, (state) => {
+        state.loading = false;
+      })
       .addCase(getProfilesAsync.fulfilled, (state, action) => {
         state.list = action.payload;
         state.loading = false;

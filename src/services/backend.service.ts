@@ -364,6 +364,14 @@ class BackendService {
     return { userId, games };
   }
 
+  public async getStoredGameIds(): Promise<number[]> {
+    await this.ready();
+    const user = await this.database.profiles.getActive();
+    if (user === null) return [];
+    const games = await this.export(user.id);
+    return Object.keys(games).map(Number).filter(Number.isFinite);
+  }
+
   public async exportActiveUser(gameId?: number) {
     await this.ready();
     const user = await this.database.profiles.getActive();

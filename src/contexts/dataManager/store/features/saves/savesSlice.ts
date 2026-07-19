@@ -155,6 +155,9 @@ export const savesSlice = createSlice({
         state.errors = action.payload.errors;
         state.loading = false;
       })
+      .addCase(readSaves.rejected, (state) => {
+        state.loading = false;
+      })
       .addCase(importSelectedSave.pending, (state) => {
         state.busy = true;
       })

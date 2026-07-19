@@ -40,13 +40,24 @@ export const injectIconFontAsync = createAppAsyncThunk(
 export const fetchGamesAsync = createAppAsyncThunk(
   "app/fetchGames",
   async (_, { extra: { services } }) => {
+    const storedIds = await services.backend
+      .getStoredGameIds()
+      .catch(() => [] as number[]);
+
     try {
-      return services.mapgenie.fetchGames();
+      const games = await services.mapgenie.fetchGames();
+      if (games.length > 0) return games;
     } catch (error) {
-      toastr.error("Error", "Failed to fetch games from MapGenie.");
-      logger.error("Failed to fetch games", error);
-      return [];
+      logger.warn("Game catalog is unavailable, falling back to local data.", error);
     }
+
+    // Local data must stay visible when the remote catalog cannot be reached.
+    if (storedIds.length === 0) return [];
+
+    toastr.warning("Offline", "Showing locally stored games only.");
+    return storedIds.map(
+      (id) => ({ id, title: `Game ${id}`, slug: String(id) }) as MG.Api.Game
+    );
   }
 );
 
@@ -173,6 +184,10 @@ export const appSlice = createSlice({
       .addCase(fetchGamesAsync.fulfilled, (state, action) => {
         state.loadingCount -= 1;
         state.games = action.payload;
+      })
+      .addCase(fetchGamesAsync.rejected, (state) => {
+        state.loadingCount -= 1;
+        state.error = "Game list is unavailable.";
       })
       .addCase(fetchHealthAsync.fulfilled, (state, action) => {
         state.health = action.payload;

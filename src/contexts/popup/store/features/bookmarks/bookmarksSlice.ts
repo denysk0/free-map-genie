@@ -89,6 +89,9 @@ export const bookmarksSlice = createSlice({
       .addCase(loadBookmarksAsync.pending, (state) => {
         state.loading = true;
       })
+      .addCase(loadBookmarksAsync.rejected, (state) => {
+        state.loading = false;
+      })
       .addCase(loadBookmarksAsync.fulfilled, (state, action) => {
         state.list = action.payload;
         state.loading = false;

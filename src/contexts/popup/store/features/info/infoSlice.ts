@@ -34,6 +34,9 @@ export const infoSlice = createSlice({
       .addCase(getInfoAsync.pending, (state) => {
         state.loading = true;
       })
+      .addCase(getInfoAsync.rejected, (state) => {
+        state.loading = false;
+      })
       .addCase(getInfoAsync.fulfilled, (state, action) => {
         state.data = action.payload;
         state.loading = false;
