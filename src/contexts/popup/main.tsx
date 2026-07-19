@@ -12,7 +12,7 @@ import "./style.css";
 import { ErrorBoundary } from "@/components/ErrorBoundary/ErrorBoundary";
 
 if (import.meta.env.FIREFOX) {
-  // Firefox dnd-kit workaround.
+  // Firefox dnd-kit workaround: https://github.com/clauderic/dnd-kit/issues/1043
   const _addEventListener = window.addEventListener;
   window.addEventListener = (...args: Parameters<typeof _addEventListener>) => {
     const [event, f] = args;
