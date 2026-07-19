@@ -3,13 +3,11 @@ import "dotenv/config";
 
 import { author, version, homepage } from "./package.json";
 
-const localPlan = ["PL", "AN.md"].join("");
-
 export default defineConfig({
   browser: "safari",
   targetBrowsers: ["safari", "firefox", "chrome"],
   zip: {
-    excludeSources: [localPlan, "**/*.xpi", "**/*.tsbuildinfo"],
+    excludeSources: ["PLAN.md", "**/*.xpi", "**/*.tsbuildinfo"],
   },
   manifestVersion: 3,
   srcDir: "src",
