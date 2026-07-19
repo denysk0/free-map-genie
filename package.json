@@ -1,10 +1,17 @@
 {
-  "name": "fmg",
-  "description": "Enhance mapgenie.io features.",
+  "name": "free-map-genie",
+  "description": "Free Map Genie fork with reworked storage, messaging and data handling, plus Orion (WebKit) support.",
   "private": true,
   "version": "3.0.8",
-  "author": "V1P3R",
-  "homepage": "https://github.com/V1P3R-FMG/free-map-genie",
+  "author": "denysk0",
+  "homepage": "https://github.com/denysk0/free-map-genie",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/denysk0/free-map-genie.git"
+  },
+  "bugs": {
+    "url": "https://github.com/denysk0/free-map-genie/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -12,8 +19,10 @@
     "build": "wxt build",
     "build:firefox": "wxt build -b firefox",
     "build:all": "run-p build build:firefox",
+    "update:mapgenie-domains": "node modules/mapgenie/update-domains.mjs",
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
+    "verify:package": "node scripts/verify-package.mjs",
     "zip:all": "run-p zip zip:firefox",
     "compile": "tsc --noEmit",
     "postinstall": "wxt prepare",

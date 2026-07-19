@@ -5,6 +5,9 @@ import { author, version, homepage } from "./package.json";
 
 // See https://wxt.dev/api/config.html
 export default defineConfig({
+  zip: {
+    excludeSources: ["PLAN.md", "**/*.xpi", "**/*.tsbuildinfo"],
+  },
   manifestVersion: 3,
   srcDir: "src",
   entrypointsDir: "contexts",
@@ -58,8 +61,9 @@ export default defineConfig({
     normalize: true,
     inputDir: "icons",
   },
-  manifest: ({ browser, manifestVersion }) => ({
+  manifest: ({ browser }) => ({
     host_permissions: [
+      "<mapgenie_domains>",
       "*://mapgenie.io/*",
       "*://www.mapgenie.io/*",
       "*://cdn.mapgenie.io/*",
@@ -69,6 +73,7 @@ export default defineConfig({
         matches: ["<mapgenie_domains>"],
         resources: [
           "page.js",
+          "earlylock-inject.js",
           "popup.html",
           "logo.svg",
           "content-scripts/*.css",
@@ -76,19 +81,13 @@ export default defineConfig({
         ],
       },
     ],
-    permissions:
-      browser === "chrome"
-        ? ["declarativeNetRequest", "offscreen", "storage"]
-        : manifestVersion === 2
-          ? ["webRequest", "webRequestBlocking", "storage"]
-          : ["declarativeNetRequest", "storage"],
-    background_page: "background/page.html",
+    permissions: ["storage"],
     browser_specific_settings:
       browser === "chrome"
         ? undefined
         : {
             gecko: {
-              id: "free-map-genie-nr2bj@nr2bj.github.io",
+              id: "free-map-genie@denysk0.github.io",
               data_collection_permissions: {
                 required: ["none"],
               },
