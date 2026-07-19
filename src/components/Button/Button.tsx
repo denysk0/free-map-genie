@@ -8,6 +8,7 @@ export const Button = ({
   onClick,
   type = "normal",
   children,
+  ...buttonProps
 }: Button.Props) => {
   return (
     <button
@@ -17,6 +18,7 @@ export const Button = ({
       disabled={disabled}
       onClick={onClick}
       data-type={type}
+      {...buttonProps}
     >
       {children}
     </button>
@@ -24,13 +26,13 @@ export const Button = ({
 };
 
 export namespace Button {
-  export interface Props extends React.PropsWithChildren {
+  export interface Props
+    extends React.PropsWithChildren,
+      Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type"> {
     ref?: React.Ref<HTMLButtonElement>;
     id?: string;
     className?: string;
     disabled?: boolean;
-    value?: string;
-    onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
     type?: "normal" | "cancel" | "confirm";
   }
 }

@@ -41,7 +41,9 @@ export class MountableComponent<P extends {}> {
   }
 
   public unmount() {
-    this.root?.unmount();
+    if (!this.root) return;
+    this.root.unmount();
+    this.root = undefined;
     this.onUnmounted();
   }
 
@@ -54,15 +56,12 @@ export class MountableComponent<P extends {}> {
   }
 
   protected onMounted() {
-    // Override to add behavior on mount
   }
 
   protected onUnmounted() {
-    // Override to add behavior on unmount
   }
 
   protected onUpdate() {
-    // Override to add behavior on update
   }
 
   protected mergeProps(props: Partial<P>) {

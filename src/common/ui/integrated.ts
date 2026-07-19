@@ -7,6 +7,7 @@ export class IntegratedComponent<P extends {}> extends MountableComponent<P> {
   private readonly id: string = nanoid();
 
   private parentElement?: HTMLElement;
+  private styleElement?: HTMLStyleElement;
 
   protected css(): Css | Promise<Css> {
     return undefined;
@@ -23,6 +24,7 @@ export class IntegratedComponent<P extends {}> extends MountableComponent<P> {
       style.textContent = css;
       style.setAttribute("fmg-integrated-document-styles", this.id);
       (document.head ?? document.documentElement).append(style);
+      this.styleElement = style;
     }
   }
 
@@ -44,5 +46,8 @@ export class IntegratedComponent<P extends {}> extends MountableComponent<P> {
   public unmount() {
     super.unmount();
     this.parentElement?.remove();
+    this.parentElement = undefined;
+    this.styleElement?.remove();
+    this.styleElement = undefined;
   }
 }
