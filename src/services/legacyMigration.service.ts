@@ -27,6 +27,16 @@ class LegacyMigrationService {
     }
   }
 
+  private async databaseExists(name: string) {
+    if (typeof indexedDB.databases !== "function") return true;
+    try {
+      const entries = await indexedDB.databases();
+      return entries.some((entry) => entry.name === name);
+    } catch {
+      return true;
+    }
+  }
+
   private openIndexedDb(name: string) {
     return new Promise<IDBDatabase | null>((resolve, reject) => {
       const request = indexedDB.open(name);
@@ -63,7 +73,9 @@ class LegacyMigrationService {
   }
 
   private async readIndexedDbGame(gameId: number, legacyUserId: number) {
-    const database = await this.openIndexedDb("fmg:database");
+    const database = (await this.databaseExists("fmg:database"))
+      ? await this.openIndexedDb("fmg:database")
+      : null;
     if (!database) {
       return null;
     }

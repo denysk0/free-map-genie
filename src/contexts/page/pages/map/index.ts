@@ -101,7 +101,12 @@ export class MapPage extends Page {
   }
 
   private async loadUserData() {
-    await this.client.migrate();
+    // Legacy import must never block or fail page startup.
+    try {
+      await this.client.migrate();
+    } catch (error) {
+      logger.warn("Legacy data import was skipped.", error);
+    }
     const data = await this.client.getData();
 
     const pageLocations = window.mapData!.locations ?? [];

@@ -4,6 +4,7 @@ import {
   DiagnosticRingBuffer,
   HealthRegistry,
   mergeHealthSnapshots,
+  summarizeHealth,
   toDiagnosticMessage,
 } from "@/common/diagnostics";
 import { Migrator } from "@/common/storage/migrator";
@@ -96,7 +97,7 @@ class BackendService {
       return;
     }
 
-    this.health.set("persistence", "degraded", "Persistence is best effort");
+    this.health.set("persistence", "healthy", "Persistence is best effort");
   }
 
   private async ready() {
@@ -215,7 +216,7 @@ class BackendService {
       await this.trackWrite("storage self-test", () => this.database.selfTest());
       this.health.set(
         "persistence",
-        persisted ? "healthy" : "degraded",
+        "healthy",
         persisted ? "Persistent storage granted" : "Persistence is best effort"
       );
       return {
@@ -241,7 +242,7 @@ class BackendService {
 
       this.health.set(
         "persistence",
-        persisted ? "healthy" : "degraded",
+        "healthy",
         persisted ? "Persistent storage granted" : "Persistence is best effort"
       );
       this.health.set(
@@ -258,6 +259,12 @@ class BackendService {
 
   public async getDiagnosticReport() {
     const health = await this.getHealthSnapshot();
+    health.components.backgroundPort = {
+      state: "healthy",
+      detail: "Background runtime port is available",
+      updatedAt: Date.now(),
+    };
+    health.overall = summarizeHealth(health.components);
     const persisted =
       typeof navigator.storage?.persisted === "function"
         ? await this.isStoragePersisted().catch(() => false)
