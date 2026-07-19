@@ -65,8 +65,7 @@ const checksum = (filename) => {
 const writeChecksums = () => {
   ensureReleaseDir();
   const filenames = [
-    artifacts.orion.filename,
-    artifacts.firefox.filename,
+    ...Object.values(artifacts).map((artifact) => artifact.filename),
     `${prefix}-sources.zip`,
   ];
   const lines = filenames.map((filename) => `${checksum(filename)}  ${filename}`);
