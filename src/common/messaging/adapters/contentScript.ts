@@ -17,7 +17,10 @@ export default class ContentScriptAdapter extends Adapter {
     this.portAdapter = new PortAdapter();
 
     if ("window" in globalThis) {
-      this.windowAdapter = new WindowAdapter();
+      this.windowAdapter = new WindowAdapter("content");
+      this.portAdapter.onSession(({ sessionId, tabSessionId }) => {
+        this.windowAdapter.setSession(tabSessionId ?? sessionId);
+      });
 
       setupTwoWayBridge("content-script", this.windowAdapter, this.portAdapter);
     } else {

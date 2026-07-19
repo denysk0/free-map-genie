@@ -2,16 +2,13 @@ import axios from "axios";
 import { setupCache } from "axios-cache-interceptor";
 
 import { createService, Memoize, type ProxiedObject } from "@/common/messaging";
-
-import backendService from "./backend.service";
+import { getAuthToken } from "@/common/auth";
 
 declare global {
   var $headers: Record<string, string>;
 }
 
-class MapgenieService {
-  private readonly backend = backendService.use();
-
+export class MapgenieService {
   private readonly axios = setupCache(
     axios.create({
       baseURL: import.meta.env.MAPGENIE_API_URL,
@@ -28,7 +25,7 @@ class MapgenieService {
   }
 
   public async fetchUser(gameId: number | string) {
-    const auth = await this.backend.getAuthToken();
+    const auth = getAuthToken();
     const { data } = await this.axios.get<MG.Api.UserFull>("/user/full", {
       cache: false,
       baseURL: "https://mapgenie.io/api/v1", // Force mapgenie API base URL

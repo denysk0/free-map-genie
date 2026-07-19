@@ -1,15 +1,37 @@
 import { nanoid } from "nanoid";
 
 import { Adapter } from "../core/adapter";
+import {
+  createPortMessageEnvelope,
+  isPortMessageEnvelope,
+  isPortSessionEnvelope,
+} from "../core/portProtocol";
 
 import type { OnMessageCallback } from "../core/adapter";
+import type { Message } from "../core/message";
+
+export interface PortSession {
+  sessionId: string;
+  tabSessionId?: string;
+}
 
 export default class PortAdapter extends Adapter {
+  private static readonly MAX_QUEUE_SIZE = 256;
+  private static readonly MIN_RECONNECT_DELAY = 100;
+  private static readonly MAX_RECONNECT_DELAY = 5000;
+
   private readonly id: string;
 
   private port?: Browser.runtime.Port;
+  private sessionId?: string;
+  private tabSessionId?: string;
+  private closed = false;
+  private reconnectDelay = PortAdapter.MIN_RECONNECT_DELAY;
+  private reconnectHandle?: ReturnType<typeof setTimeout>;
+  private readonly queue: Message[] = [];
 
   private readonly callbacks: Set<(message: any) => any> = new Set();
+  private readonly sessionCallbacks = new Set<(session: PortSession) => void>();
 
   public constructor() {
     super();
@@ -20,28 +42,90 @@ export default class PortAdapter extends Adapter {
   }
 
   private connect() {
-    this.port?.disconnect();
+    if (this.closed || this.port) return;
+    if (this.reconnectHandle !== undefined) {
+      clearTimeout(this.reconnectHandle);
+      this.reconnectHandle = undefined;
+    }
+    this.sessionId = undefined;
+    this.tabSessionId = undefined;
 
-    // Supress possible errors from lastError
-    const _ = browser.runtime.lastError;
-
-    this.port = browser.runtime.connect({ name: this.id });
-
-    this.port.onMessage.addListener((message: any) =>
-      this.handleMessage(message)
-    );
-
-    // Reconnect on disconnect
-    this.port.onDisconnect.addListener(() => {
-      // Supress possible errors from lastError
-      const _ = browser.runtime.lastError;
-
-      this.connect();
-    });
+    try {
+      const port = browser.runtime.connect({ name: this.id });
+      this.port = port;
+      port.onMessage.addListener((value: unknown) => {
+        if (this.port === port) this.handleMessage(value);
+      });
+      port.onDisconnect.addListener(() => {
+        const _ = browser.runtime.lastError;
+        if (this.port !== port) return;
+        this.port = undefined;
+        this.sessionId = undefined;
+        this.tabSessionId = undefined;
+        this.scheduleReconnect();
+      });
+    } catch {
+      this.scheduleReconnect();
+    }
   }
 
-  private handleMessage(message: any) {
-    this.callbacks.forEach((cb) => cb(message));
+  private scheduleReconnect() {
+    if (this.closed || this.reconnectHandle !== undefined) return;
+    const delay = this.reconnectDelay;
+    this.reconnectDelay = Math.min(
+      this.reconnectDelay * 2,
+      PortAdapter.MAX_RECONNECT_DELAY
+    );
+    this.reconnectHandle = setTimeout(() => {
+      this.reconnectHandle = undefined;
+      this.connect();
+    }, delay);
+  }
+
+  private handleMessage(value: unknown) {
+    if (isPortSessionEnvelope(value)) {
+      this.reconnectDelay = PortAdapter.MIN_RECONNECT_DELAY;
+      this.sessionId = value.sessionId;
+      this.tabSessionId = value.tabSessionId;
+      this.sessionCallbacks.forEach((callback) =>
+        callback({
+          sessionId: value.sessionId,
+          tabSessionId: value.tabSessionId,
+        })
+      );
+      this.flushQueue();
+      return;
+    }
+    if (
+      !isPortMessageEnvelope(value, this.sessionId, this.tabSessionId)
+    ) {
+      return;
+    }
+    this.callbacks.forEach((cb) => cb(value.message));
+  }
+
+  private flushQueue() {
+    if (!this.port || !this.sessionId) return;
+    const queued = this.queue.splice(0);
+    queued.forEach((message) => this.postMessage(message));
+  }
+
+  private enqueue(message: Message) {
+    if (this.queue.some((queued) => queued.id === message.id)) return;
+    if (this.queue.length >= PortAdapter.MAX_QUEUE_SIZE) {
+      throw new Error("Runtime message queue is full");
+    }
+    this.queue.push(message);
+  }
+
+  private postMessage(message: Message) {
+    if (!this.port || !this.sessionId) {
+      this.enqueue(message);
+      return;
+    }
+    this.port.postMessage(
+      createPortMessageEnvelope(this.sessionId, message, this.tabSessionId)
+    );
   }
 
   public onMessage(cb: OnMessageCallback) {
@@ -52,32 +136,50 @@ export default class PortAdapter extends Adapter {
     };
   }
 
-  public sendMessage(message: any) {
-    try {
-      this.port?.postMessage(message);
+  public onSession(callback: (session: PortSession) => void) {
+    this.sessionCallbacks.add(callback);
+    if (this.sessionId) {
+      callback({
+        sessionId: this.sessionId,
+        tabSessionId: this.tabSessionId,
+      });
+    }
+    return () => this.sessionCallbacks.delete(callback);
+  }
 
-      // Supress possible errors from lastError
-      const _ = browser.runtime.lastError;
+  public sendMessage(message: Message) {
+    try {
+      this.postMessage(message);
     } catch (e) {
       if (
         e instanceof Error &&
-        e.message.includes("Attempting to use a disconnected port object")
+        (e.message.includes("disconnected port") ||
+          e.message.includes("Receiving end does not exist"))
       ) {
-        logger.warn("Port was disconnected, reconnecting and retrying message");
-
-        // Reconnect and retry
-        this.connect();
-        this.port?.postMessage(message);
+        this.port = undefined;
+        this.sessionId = undefined;
+        this.tabSessionId = undefined;
+        this.enqueue(message);
+        this.scheduleReconnect();
         return;
       }
-
-      // rethrow if it's a different error
       throw e;
     }
   }
 
   public disconnect() {
+    this.closed = true;
+    if (this.reconnectHandle !== undefined) {
+      clearTimeout(this.reconnectHandle);
+      this.reconnectHandle = undefined;
+    }
     this.callbacks.clear();
-    this.port?.disconnect();
+    this.sessionCallbacks.clear();
+    this.queue.splice(0);
+    this.sessionId = undefined;
+    this.tabSessionId = undefined;
+    const port = this.port;
+    this.port = undefined;
+    port?.disconnect();
   }
 }

@@ -1,5 +1,12 @@
 import { setupOneWayBridge } from "../core/bridge";
 import { Adapter } from "../core/adapter";
+import { nanoid } from "nanoid";
+import {
+  createPortMessageEnvelope,
+  createPortSessionEnvelope,
+  isPortMessageEnvelope,
+} from "../core/portProtocol";
+import { isGameScopeAllowed } from "../../mapgenie/scope";
 
 import type { Message } from "../core/message";
 import type { OnMessageCallback } from "../core/adapter";
@@ -10,12 +17,32 @@ export interface BackgroundMessage extends Message {
   tab?: Browser.tabs.Tab;
 }
 
+interface RuntimeSession {
+  id: string;
+  tabSessionId?: string;
+}
+
+interface TabSession {
+  id: string;
+  url: string;
+  topClientId?: string;
+  gameId?: number;
+  mapId?: number | null;
+}
+
 export default class BackgroundAdapter extends Adapter {
   private readonly ports: Record<string, Set<Browser.runtime.Port>> = {};
+  private readonly sessions = new Map<Browser.runtime.Port, RuntimeSession>();
+  private readonly tabSessions = new Map<string, TabSession>();
   private readonly callbacks: Set<OnMessageCallback> = new Set();
 
   private readonly onConnect = (port: Browser.runtime.Port) => {
     this.handlePort(port);
+  };
+
+  private readonly onTabRemoved = (tabId: number) => {
+    this.tabSessions.delete(String(tabId));
+    delete this.ports[String(tabId)];
   };
 
   public constructor() {
@@ -28,6 +55,7 @@ export default class BackgroundAdapter extends Adapter {
     });
 
     browser.runtime.onConnect.addListener(this.onConnect);
+    browser.tabs.onRemoved.addListener(this.onTabRemoved);
   }
 
   private async getActiveTab(): Promise<Browser.tabs.Tab | undefined> {
@@ -47,21 +75,142 @@ export default class BackgroundAdapter extends Adapter {
   private handlePort(port: Browser.runtime.Port) {
     const tab = port.sender?.tab;
     const key = this.getKeyForTab(tab);
+    const sessionId = nanoid(32);
+    const tabSession = this.getTabSession(port, key);
+    const runtimeSession = {
+      id: sessionId,
+      tabSessionId: tabSession?.id,
+    };
 
-    port.onMessage.addListener(async (message) => {
-      if (!this.isValidMessage(message)) return;
+    this.sessions.set(port, runtimeSession);
+    port.postMessage(
+      createPortSessionEnvelope(sessionId, runtimeSession.tabSessionId)
+    );
 
-      message.tab ??= tab;
+    port.onMessage.addListener(async (value: unknown) => {
+      if (
+        !isPortMessageEnvelope(
+          value,
+          runtimeSession.id,
+          runtimeSession.tabSessionId
+        )
+      ) {
+        return;
+      }
+      const message = value.message as BackgroundMessage;
+      if (!this.isCurrentTabSession(key, runtimeSession)) return;
+      if (!this.bindMessageScope(message, key)) return;
+
+      message.tab = tab;
 
       this.callbacks.forEach((cb) => cb(message));
     });
 
     port.onDisconnect.addListener(() => {
       this.ports[key]?.delete(port);
+      this.sessions.delete(port);
     });
 
     this.ports[key] ??= new Set();
     this.ports[key].add(port);
+  }
+
+  private getTabSession(port: Browser.runtime.Port, key: string) {
+    if (!key) return;
+
+    const senderUrl = port.sender?.url ?? "";
+    const extensionRoot = browser.runtime.getURL("");
+    const isTopPage =
+      port.sender?.frameId === 0 && !senderUrl.startsWith(extensionRoot);
+
+    const existing = this.tabSessions.get(key);
+    if (!existing) {
+      this.tabSessions.set(key, {
+        id: nanoid(32),
+        url: port.sender?.tab?.url || senderUrl,
+        topClientId: isTopPage ? port.name : undefined,
+      });
+    } else if (isTopPage && existing.topClientId === undefined) {
+      existing.topClientId = port.name;
+      existing.url = senderUrl || existing.url;
+    } else if (isTopPage && existing.topClientId !== port.name) {
+      this.tabSessions.set(key, {
+        id: nanoid(32),
+        url: senderUrl || port.sender?.tab?.url || "",
+        topClientId: port.name,
+      });
+    }
+    return this.tabSessions.get(key)!;
+  }
+
+  private isCurrentTabSession(key: string, session: RuntimeSession) {
+    if (!key) return session.tabSessionId === undefined;
+    return this.tabSessions.get(key)?.id === session.tabSessionId;
+  }
+
+  private getMessageGameId(message: BackgroundMessage) {
+    if (message.type !== "invoke") return;
+    if (message.namespace === "BackendService" && message.sender === "user") {
+      if (message.path[0] === "migrateActiveGame") return message.args?.[1];
+      if (
+        [
+          "addActiveNote",
+          "addActivePreset",
+          "deleteActiveNote",
+          "deleteActivePreset",
+          "getActiveGameData",
+          "markActiveLocationFound",
+          "reorderActivePresets",
+          "trackActiveCategory",
+          "updateActiveNote",
+          "updateUser",
+        ].includes(message.path[0])
+      ) {
+        return message.args?.[0];
+      }
+    }
+    if (
+      message.namespace === "PageService" &&
+      message.sender === "provider" &&
+      message.path[0] === "getDataScope" &&
+      typeof message.data === "object" &&
+      message.data !== null
+    ) {
+      return (message.data as Record<string, unknown>).gameId;
+    }
+  }
+
+  private bindMessageScope(message: BackgroundMessage, key: string) {
+    if (!key) return true;
+    const gameId = this.getMessageGameId(message);
+    if (gameId === undefined) return true;
+    if (!Number.isSafeInteger(gameId) || Number(gameId) <= 0) return false;
+
+    const session = this.tabSessions.get(key);
+    if (!session) return false;
+    if (!isGameScopeAllowed(session.url, Number(gameId))) return false;
+    if (session.gameId === undefined) session.gameId = Number(gameId);
+    if (session.gameId !== gameId) return false;
+
+    if (
+      message.namespace === "PageService" &&
+      message.sender === "provider" &&
+      message.path[0] === "getDataScope"
+    ) {
+      const mapId = (message.data as Record<string, unknown>).mapId;
+      if (mapId !== null && !Number.isSafeInteger(mapId)) return false;
+      if (
+        !isGameScopeAllowed(
+          session.url,
+          session.gameId,
+          mapId as number | null
+        )
+      ) {
+        return false;
+      }
+      session.mapId = mapId as number | null;
+    }
+    return true;
   }
 
   public onMessage(callback: OnMessageCallback) {
@@ -78,7 +227,7 @@ export default class BackgroundAdapter extends Adapter {
 
     // Send to all global ports
     this.ports[""]?.forEach((port) => {
-      port.postMessage(message);
+      this.sendToPort(port, message);
 
       // Consume runtime.lastError to prevent uncaught exceptions
       const _ = browser.runtime.lastError;
@@ -87,7 +236,7 @@ export default class BackgroundAdapter extends Adapter {
     // Send to specific tab ports
     if (key) {
       this.ports[key]?.forEach((port) => {
-        port.postMessage(message);
+        this.sendToPort(port, message);
 
         // Consume runtime.lastError to prevent uncaught exceptions
         const _ = browser.runtime.lastError;
@@ -95,7 +244,18 @@ export default class BackgroundAdapter extends Adapter {
     }
   }
 
+  private sendToPort(port: Browser.runtime.Port, message: BackgroundMessage) {
+    const session = this.sessions.get(port);
+    if (!session) return;
+    port.postMessage(
+      createPortMessageEnvelope(session.id, message, session.tabSessionId)
+    );
+  }
+
   public disconnect() {
     browser.runtime.onConnect.removeListener(this.onConnect);
+    browser.tabs.onRemoved.removeListener(this.onTabRemoved);
+    this.sessions.clear();
+    this.tabSessions.clear();
   }
 }

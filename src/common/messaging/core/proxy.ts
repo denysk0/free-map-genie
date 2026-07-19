@@ -30,16 +30,17 @@ const createProvider = <T extends Context, A extends ConstructorParameters<T>>(
         break;
       case "invoke":
         try {
-          const lastIndex = message.path.length - 1;
-          const last = message.path[lastIndex];
+          if (message.path.length !== 1) {
+            throw new Error("Invalid provider path");
+          }
 
-          const obj = message.path
-            .slice(0, -1)
-            .reduce((acc, key) => acc[key], target);
+          const method = message.path[0];
+          const value = target[method];
+          if (typeof value !== "function") {
+            throw new Error("Provider method unavailable");
+          }
 
-          const value = obj[last];
-
-          const data = await value.apply(obj, message.args ?? []);
+          const data = await value.apply(target, message.args ?? []);
 
           messenger.respondInvokeSuccess(message, data);
         } catch (err) {
@@ -92,6 +93,7 @@ export const createProxy = <T extends Context>({
     heartbeatCheck: true,
     heartbeatInterval: 250,
     heartbeatTimeout: 10000,
+    requestTimeout: 60000,
     ...options,
   };
 

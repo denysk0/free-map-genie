@@ -9,6 +9,7 @@ export interface MessengerOptions {
   heartbeatCheck?: boolean;
   heartbeatInterval?: number;
   heartbeatTimeout?: number;
+  requestTimeout?: number;
 }
 
 type CreateMessageOptions = Partial<

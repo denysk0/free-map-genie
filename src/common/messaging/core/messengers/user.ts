@@ -16,6 +16,18 @@ export class UserMessenger extends BaseMessenger {
 
   public invoke(path: string[], args: any[]) {
     return new Promise(async (resolve, reject) => {
+      let offMessage: OffMessage | void;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      let settled = false;
+
+      const finish = (callback: () => void) => {
+        if (settled) return;
+        settled = true;
+        if (timeout !== undefined) clearTimeout(timeout);
+        void offMessage?.();
+        callback();
+      };
+
       try {
         const message = this.createMessage({
           type: "invoke",
@@ -23,25 +35,39 @@ export class UserMessenger extends BaseMessenger {
           path,
         });
 
-        await this.createResponseHandler(
+        offMessage = await this.createResponseHandler(
           message.id,
           "invoke",
           (data, error) => {
             error
-              ? reject(
-                  new Error(
-                    `Invoke Error for path ${
-                      this.options.namespace
-                    }.${path.join(".")}: ${error}`
+              ? finish(() =>
+                  reject(
+                    new Error(
+                      `Invoke Error for path ${
+                        this.options.namespace
+                      }.${path.join(".")}: ${error}`
+                    )
                   )
                 )
-              : resolve(data);
+              : finish(() => resolve(data));
           }
         );
 
-        this.sendMessage(message);
+        timeout = setTimeout(
+          () =>
+            finish(() =>
+              reject(
+                new ProviderUnavailableError(
+                  path,
+                  `request timeout ${this.options.requestTimeout}ms.`
+                )
+              )
+            ),
+          this.options.requestTimeout
+        );
+        await this.sendMessage(message);
       } catch (error) {
-        reject(error);
+        finish(() => reject(error));
       }
     });
   }

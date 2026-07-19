@@ -3,9 +3,7 @@ import { isValidMessage } from "./message";
 import type { Message } from "./message";
 import type { Adapter } from "./adapter";
 
-export interface BridgeMessage extends Message {
-  hops?: string[];
-}
+export type BridgeMessage = Message;
 
 export type FromAdapter<M extends Message = Message> = Omit<
   Adapter<M>,

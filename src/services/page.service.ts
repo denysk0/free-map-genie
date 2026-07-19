@@ -77,6 +77,12 @@ export interface PageState {
   page: Page;
 }
 
+export interface PageDataScope {
+  gameId: number;
+  mapId: number | null;
+  locationIds: number[];
+}
+
 export class PageService {
   private readonly failed: boolean;
   private readonly page: Page;
@@ -146,6 +152,35 @@ export class PageService {
       pageType: await getPageType(),
       state: "running",
       ...info,
+    };
+  }
+
+  public async getDataScope(): Promise<PageDataScope> {
+    if (this.failed) {
+      throw new Error("Page script failed to initialize");
+    }
+
+    const info = await this.page.info();
+    if (!Number.isSafeInteger(info.gameId) || info.gameId <= 0) {
+      throw new Error("Current game is unavailable");
+    }
+
+    const { mapId, locationIds } = await this.page.dataScope();
+    if (mapId !== null && (!Number.isSafeInteger(mapId) || mapId <= 0)) {
+      throw new Error("Current map is unavailable");
+    }
+    if (
+      !locationIds.every(
+        (locationId) => Number.isSafeInteger(locationId) && locationId > 0
+      )
+    ) {
+      throw new Error("Current map contains invalid locations");
+    }
+
+    return {
+      gameId: info.gameId,
+      mapId,
+      locationIds: Array.from(new Set(locationIds)),
     };
   }
 

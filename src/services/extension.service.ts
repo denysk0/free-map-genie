@@ -22,11 +22,16 @@ class ExtensionService {
   }
 
   public mountLoadingOverlay() {
+    this.loadingOverlay.update({ message: "FMG Initializing...", failed: false });
     return this.loadingOverlay.mount();
   }
 
   public unmountLoadingOverlay() {
     return this.loadingOverlay.unmount();
+  }
+
+  public showFatalState(message: string) {
+    return this.loadingOverlay.update({ message, failed: true });
   }
 
   public async mountPopup() {

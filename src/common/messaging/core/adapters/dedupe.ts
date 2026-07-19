@@ -7,16 +7,18 @@ import type { OnMessageCallback } from "../adapter";
 export default class DedupeAdapter extends Adapter {
   private adapter: Adapter;
 
-  private readonly recentMessageIds: Set<string> = new Set();
+  private readonly recentMessageIds: Map<string, number> = new Map();
   private readonly callbacks: Set<OnMessageCallback> = new Set();
 
   private readonly ttl: number;
+  private readonly maxEntries: number;
 
-  public constructor(adapter: Adapter, ttl = 250) {
+  public constructor(adapter: Adapter, ttl = 120_000, maxEntries = 2048) {
     super();
 
     this.adapter = adapter;
     this.ttl = ttl;
+    this.maxEntries = maxEntries;
 
     this.adapter.onMessage((message) => this.handleMessage(message));
   }
@@ -33,15 +35,18 @@ export default class DedupeAdapter extends Adapter {
     if (!isValidMessage(message)) return;
 
     const hash = this.messageHash(message);
-    if (this.recentMessageIds.has(hash)) {
-      return;
+    const now = Date.now();
+    const expiresAt = this.recentMessageIds.get(hash);
+    if (expiresAt !== undefined) {
+      if (expiresAt > now) return;
+      this.recentMessageIds.delete(hash);
     }
 
-    this.recentMessageIds.add(hash);
-
-    setTimeout(() => {
-      this.recentMessageIds.delete(hash);
-    }, this.ttl);
+    if (this.recentMessageIds.size >= this.maxEntries) {
+      const oldest = this.recentMessageIds.keys().next().value;
+      if (oldest !== undefined) this.recentMessageIds.delete(oldest);
+    }
+    this.recentMessageIds.set(hash, now + this.ttl);
 
     this.forwardMessage(message);
   }
