@@ -1,14 +1,12 @@
 import { createSlice } from "@reduxjs/toolkit";
-import { compareVersions, displayVersion } from "@/common/version";
+import { displayVersion } from "@/common/version";
 import { createAppAsyncThunk } from "../../typed";
 import { toastr } from "react-redux-toastr";
 
 export interface AppState {
   version: string;
-  latest: string;
   displayVersion: string;
   isDevBuild: boolean;
-  needsUpdate: boolean;
   author: string;
   homepage: string;
   connected: boolean;
@@ -19,13 +17,11 @@ export interface AppState {
 
 const initialState: AppState = {
   version: import.meta.env.PKG_VERSION,
-  latest: import.meta.env.PKG_VERSION,
   displayVersion: displayVersion(
     import.meta.env.PKG_VERSION,
     import.meta.env.DEV
   ),
   isDevBuild: import.meta.env.DEV,
-  needsUpdate: false,
   author: import.meta.env.PKG_AUTHOR,
   homepage: import.meta.env.PKG_HOMEPAGE,
   connected: false,
@@ -57,34 +53,6 @@ export const setIsAppEnabledAsync = createAppAsyncThunk<boolean, boolean>(
       toastr.error("Error", "Failed to set extension enabled status");
       logger.error("Failed to set is extension enabled status", e);
       throw e;
-    }
-  }
-);
-
-export const fetchLatestVersionAsync = createAppAsyncThunk<string>(
-  "app/fetchLatestVersion",
-  async (_, { getState }) => {
-    try {
-      const homepage = selectAppHomepage(getState());
-      const { pathname } = new URL(homepage);
-
-      const url = new URL("https://api.github.com");
-      url.pathname = "/repos" + pathname + "/releases/latest";
-
-      const res = await fetch(url.toString());
-      const json: {
-        tag_name: string;
-      } = await res.json();
-
-      logger.debug(
-        json.tag_name.replace(/^v/, "").replace(/-[\w]+(\.\d+)?$/, "")
-      );
-
-      return json.tag_name.replace(/^v/, "").replace(/-[\w]+(\.\d+)?$/, "");
-    } catch (e) {
-      toastr.error("Error", "Failed to fetch latest version");
-      logger.error("Failed to fetch latest version", e);
-      return selectAppVersion(getState());
     }
   }
 );
@@ -156,10 +124,6 @@ export const appSlice = createSlice({
       .addCase(setIsAppEnabledAsync.rejected, (state) => {
         state.enablePending = false;
       })
-      .addCase(fetchLatestVersionAsync.fulfilled, (state, action) => {
-        state.latest = action.payload;
-        state.needsUpdate = compareVersions(state.latest, state.version) > 0;
-      })
       .addCase(updateConnectedStatusAsync.pending, (state, action) => {
         state.connected = false;
       })
@@ -174,10 +138,8 @@ export const appSlice = createSlice({
     selectAppEnabled: (state) => state.enabled,
     selectAppEnablePending: (state) => state.enablePending,
     selectAppVersion: (state) => state.version,
-    selectAppLatestVersion: (state) => state.latest,
     selectAppDisplayVersion: (state) => state.displayVersion,
     selectAppIsDevBuild: (state) => state.isDevBuild,
-    selectAppNeedsUpdate: (state) => state.needsUpdate,
     selectAppAuthor: (state) => state.author,
     selectAppHomepage: (state) => state.homepage,
     selectAppConnected: (state) => state.connected,
@@ -191,10 +153,8 @@ export const {
   selectAppEnabled,
   selectAppEnablePending,
   selectAppVersion,
-  selectAppLatestVersion,
   selectAppDisplayVersion,
   selectAppIsDevBuild,
-  selectAppNeedsUpdate,
   selectAppAuthor,
   selectAppHomepage,
   selectAppConnected,

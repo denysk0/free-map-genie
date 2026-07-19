@@ -58,7 +58,8 @@ export function isValidMessage<M extends Message>(
   const age = Date.now() - message.timeStamp!;
   if (age > maxMessageAge || age < -maxClockSkew) return false;
   if (!isStringArray(message.path, 16)) return false;
-  if (message.path.some((part) => blockedPathParts.has(part))) return false;
+  const path = message.path as string[];
+  if (path.some((part) => blockedPathParts.has(part))) return false;
   if (message.args !== undefined && !Array.isArray(message.args)) return false;
   if (
     message.callbackIds !== undefined &&

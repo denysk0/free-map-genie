@@ -19,14 +19,19 @@ export class RememberTagFiltersSetting extends CustomSetting {
   }
 
   private interceptSelectedTagFilterChanges() {
-    this.unsubscribe = this.store.subscribe(() => {
+    const unsubscribe = this.store.subscribe(() => {
       if (!this.loaded) return;
       if (this.loading) return;
 
       if (this.enabled) {
         this.save();
       }
-    });
+    }) as unknown;
+
+    this.unsubscribe =
+      typeof unsubscribe === "function"
+        ? (unsubscribe as () => void)
+        : undefined;
   }
 
   private save() {

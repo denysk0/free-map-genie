@@ -1,22 +1,13 @@
-import { useAppSelector, useAppDispatch } from "@/contexts/popup/hooks";
+import { useAppSelector } from "@/contexts/popup/hooks";
 import {
-  selectAppLatestVersion,
   selectAppDisplayVersion,
   selectAppHomepage,
-  selectAppNeedsUpdate,
-  fetchLatestVersionAsync,
 } from "../appSlice";
-
-import { FontIcon } from "@/components/FontIcon";
 
 import style from "./Version.module.scss";
 
 export const Version = () => {
-  const dispatch = useAppDispatch();
-
   const displayVersion = useAppSelector(selectAppDisplayVersion);
-  const latest = useAppSelector(selectAppLatestVersion);
-  const needsUpdate = useAppSelector(selectAppNeedsUpdate);
   const homepage = useAppSelector(selectAppHomepage);
 
   const onVersionClick = async () => {
@@ -25,21 +16,8 @@ export const Version = () => {
     });
   };
 
-  React.useEffect(() => {
-    dispatch(fetchLatestVersionAsync());
-  }, []);
-
   return (
-    <div className={style.version}>
-      {needsUpdate ? (
-        <span
-          className={style.warning}
-          data-message={`New version available ${latest}`}
-          onClick={onVersionClick}
-        >
-          <FontIcon icon="attention" size="0.8rem" />
-        </span>
-      ) : undefined}
+    <div className={style.version} onClick={onVersionClick}>
       <span>v{displayVersion}</span>
     </div>
   );

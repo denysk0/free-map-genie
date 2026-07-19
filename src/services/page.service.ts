@@ -136,7 +136,7 @@ export class PageService {
     return {
       ...bookmark,
       pageType: pageType,
-      createdAt: Date.now(),
+      createdAt: String(Date.now()),
     };
   }
 
@@ -178,7 +178,7 @@ export class PageService {
     }
 
     return {
-      gameId: info.gameId,
+      gameId: Number(info.gameId),
       mapId,
       locationIds: Array.from(new Set(locationIds)),
     };

@@ -13,7 +13,9 @@ export abstract class Page {
 
   public abstract info(): Record<string, any> | Promise<Record<string, any>>;
 
-  public dataScope() {
+  public dataScope():
+    | { mapId: number | null; locationIds: number[] }
+    | Promise<{ mapId: number | null; locationIds: number[] }> {
     return {
       mapId: window.mapData?.map.id ?? null,
       locationIds: (window.mapData?.locations ?? []).map(

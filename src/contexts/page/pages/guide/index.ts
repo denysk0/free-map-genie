@@ -148,7 +148,7 @@ export class GuidePage extends Page {
       "locationMarked",
       this.onLocationMarked as EventListener
     );
-    this.mapWindow = mapWindow;
+    this.mapWindow = mapWindow ?? undefined;
     mapWindow?.addEventListener(
       "locationMarked",
       this.onLocationMarked as EventListener
@@ -219,7 +219,10 @@ export class GuidePage extends Page {
     };
   }
 
-  public async dataScope() {
+  public async dataScope(): Promise<{
+    mapId: number | null;
+    locationIds: number[];
+  }> {
     if (this.isTarkovQuest17Page) return super.dataScope();
     const mapWindow = await this.getMapWindow();
     return {

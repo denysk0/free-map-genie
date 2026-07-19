@@ -8,8 +8,8 @@ import PortAdapter from "./port";
 import type { OnMessageCallback } from "../core/adapter";
 
 export default class ContentScriptAdapter extends Adapter {
-  private readonly portAdapter;
-  private readonly windowAdapter;
+  private readonly portAdapter: PortAdapter;
+  private readonly windowAdapter: NoopAdapter | WindowAdapter;
 
   public constructor() {
     super();
@@ -17,12 +17,13 @@ export default class ContentScriptAdapter extends Adapter {
     this.portAdapter = new PortAdapter();
 
     if ("window" in globalThis) {
-      this.windowAdapter = new WindowAdapter("content");
+      const windowAdapter = new WindowAdapter("content");
+      this.windowAdapter = windowAdapter;
       this.portAdapter.onSession(({ sessionId, tabSessionId }) => {
-        this.windowAdapter.setSession(tabSessionId ?? sessionId);
+        windowAdapter.setSession(tabSessionId ?? sessionId);
       });
 
-      setupTwoWayBridge("content-script", this.windowAdapter, this.portAdapter);
+      setupTwoWayBridge("content-script", windowAdapter, this.portAdapter);
     } else {
       this.windowAdapter = new NoopAdapter();
     }
