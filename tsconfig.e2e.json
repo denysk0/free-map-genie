@@ -1,14 +1,24 @@
 {
   "compilerOptions": {
-    "module": "es2020",
+    "target": "ES2023",
+    "module": "ESNext",
     "composite": true,
-    "noEmit": false,
+    "noEmit": true,
     "esModuleInterop": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "moduleResolution": "bundler",
     "baseUrl": ".",
+    "skipLibCheck": true,
+    "types": ["node", "@playwright/test"],
     "paths": {
       "@src/*": ["./src/*"]
     }
   },
-  "include": ["e2e", "src", "env.d.ts"]
+  "include": [
+    "env.d.ts",
+    "playwright.config.ts",
+    "e2e/**/*.ts",
+    "src/**/*.ts",
+    "src/types/**/*.d.ts"
+  ]
 }

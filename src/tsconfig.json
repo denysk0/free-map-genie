@@ -1,13 +1,3 @@
 {
-  "extends": "../.wxt/tsconfig.json",
-  "compilerOptions": {
-    "noEmit": false,
-    "jsx": "react-jsx",
-    "plugins": [
-      {
-        "name": "typescript-plugin-css-modules",
-        "options": { "classnameTransform": "camelCase" }
-      }
-    ]
-  }
+  "extends": "../tsconfig.app.json"
 }
