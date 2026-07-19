@@ -141,4 +141,11 @@ test("allows only page providers in the reverse direction", () => {
     ),
     false
   );
+  assert.equal(
+    isAllowedWindowMessage(
+      message({ namespace: "PageService", path: ["getHealthSnapshot"] }),
+      "content"
+    ),
+    true
+  );
 });
