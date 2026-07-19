@@ -12,6 +12,9 @@ export class MapPage extends Page {
   private client = new Client();
   private ui = new UI();
   private requestedMapId: number | null | undefined;
+  private setStage(stage: string) {
+    document.documentElement.dataset.fmgStage = `map:${stage}`;
+  }
   private readonly onLocationMarked = (e: CustomEvent<Client.LocationEvent>) => {
     window.dispatchEvent(
       new CustomEvent<Client.LocationEvent>("locationMarked", {
@@ -276,7 +279,11 @@ export class MapPage extends Page {
 
   private async unlockMapLinks() {
     try {
-      await fixMapLinks(this.client.mapgenie);
+      await this.withTimeout(
+        fixMapLinks(this.client.mapgenie),
+        5000,
+        "MapGenie map link catalog"
+      );
     } catch (err) {
       logger.error("Failed to unlock map links, loading map anyway.", err);
     }
@@ -484,14 +491,18 @@ export class MapPage extends Page {
 
   public async start() {
     this.assertActive();
+    this.setStage("page-data");
     await waitForProperty(window, "game", 10000, this.signal);
     await waitForProperty(window, "mapData", 10000, this.signal);
+    this.setStage("storage");
     await this.client.openStorage();
     this.assertActive();
     this.requireCurrentMap();
 
+    this.setStage("profile");
     await this.setupUser();
 
+    this.setStage("remote-data");
     await this.loadRemoteMapData();
     this.assertActive();
     this.requireCurrentMap();
@@ -507,6 +518,7 @@ export class MapPage extends Page {
       window.config.iconSizeToggleEnabled = true;
     }
 
+    this.setStage("map-links");
     await this.unlockMapLinks();
     this.assertActive();
 
@@ -521,6 +533,7 @@ export class MapPage extends Page {
     }
 
     let persistenceReady = false;
+    this.setStage("user-data");
     try {
       try {
         await this.client.storageRequestPersist();
@@ -539,14 +552,18 @@ export class MapPage extends Page {
 
     this.lockProData();
 
+    this.setStage("map-script");
     await this.activateMapScript();
     if (persistenceReady) {
+      this.setStage("interceptor");
       await this.installRequestInterceptor();
+      this.setStage("location-sync");
       await this.syncSavedLocationsToMap();
       this.refreshPageState();
     }
 
     this.setupEventListeners();
+    this.setStage("ui");
     await this.ui.mount();
 
     this.syncMapUrl();

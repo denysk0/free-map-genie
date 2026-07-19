@@ -14,6 +14,9 @@ export const SaveList = ({}: SaveList.Props) => {
         <h2>Saves</h2>
       </div>
       <ScrollContainer className={style.saveList}>
+        {saves.length === 0 && (
+          <p className={style.empty}>No save files loaded</p>
+        )}
         {saves.map((save, i) => (
           <SaveEntry key={save.id} index={i} save={save} />
         ))}

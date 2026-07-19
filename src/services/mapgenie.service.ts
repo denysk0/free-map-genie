@@ -13,6 +13,7 @@ export class MapgenieService {
     axios.create({
       baseURL: import.meta.env.MAPGENIE_API_URL,
       headers: $headers,
+      timeout: 10000,
     }),
     {
       interpretHeader: false,

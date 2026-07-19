@@ -100,9 +100,10 @@ export class MapPage extends AxiosPage {
       map_id: mapId,
       location_id: locationId,
       title: "E2E note",
-      body: "Saved from Playwright",
-      x: 1,
-      y: 2,
+      description: "Saved from Playwright",
+      latitude: 1,
+      longitude: 2,
+      category: null,
       color: "red",
       ...note,
     });

@@ -22,8 +22,10 @@ export const addBookmarkAsync = createAppAsyncThunk<BookmarkInfo, void>(
   "bookmarks/addBookmark",
   async (_, { extra: { services } }) => {
     try {
-      const bookmark = await services.page.createBookmark();
-      await services.backend.addBookmark(bookmark);
+      const bookmark = JSON.parse(
+        await services.page.createBookmark()
+      ) as BookmarkInfo;
+      await services.backend.addBookmark(JSON.stringify(bookmark));
 
       return bookmark;
     } catch (e) {

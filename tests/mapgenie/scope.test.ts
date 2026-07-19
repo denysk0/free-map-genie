@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import manifest from "../../modules/mapgenie/domains.json";
 import {
   getMapgenieTabIdsFor,
   isDomainAllowedFor,
 } from "../../src/common/mapgenie/scope";
 
 const domains = ["mapgenie.io", "rdr2map.com"];
+const manifestDomains = manifest.domains;
+
+test("ships content scripts on both MapGenie host variants", () => {
+  assert.ok(manifestDomains.includes("mapgenie.io"));
+  assert.ok(manifestDomains.includes("www.mapgenie.io"));
+});
 
 test("accepts configured MapGenie domains only", () => {
   assert.equal(isDomainAllowedFor(domains, "https://mapgenie.io/game/maps/map"), true);

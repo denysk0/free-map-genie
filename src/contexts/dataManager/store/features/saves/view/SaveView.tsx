@@ -20,7 +20,12 @@ export const SaveView = ({}: SaveView.Props) => {
   const busy = useAppSelector(selectIsBusy);
 
   if (save === null) {
-    return null;
+    return (
+      <div className={style.empty}>
+        <h2>No save selected</h2>
+        <p>Load an FMG export from the Saves panel to inspect or import it.</p>
+      </div>
+    );
   }
 
   if (errorCount > 0) {

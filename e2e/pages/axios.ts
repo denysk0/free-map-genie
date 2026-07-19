@@ -45,11 +45,35 @@ export class AxiosPage extends BasePage {
   }
 
   public async waitForAxiosInterceptor() {
-    return this.page.waitForFunction(
-      "!!window.axios?.interceptors.request.handlers.length",
-      undefined,
-      { timeout: 10000 }
-    );
+    try {
+      await this.page.waitForFunction(
+        `document.documentElement.dataset.fmgInterceptor === "ready" ||
+          document.documentElement.dataset.fmgStatus === "failed"`,
+        undefined,
+        { timeout: 45000 }
+      );
+    } catch (error) {
+      const diagnostic = await this.page.evaluate(() => ({
+        bodyClass: document.body?.className ?? null,
+        fatal: document.getElementById("fmg-fatal-state")?.textContent ?? null,
+        href: window.location.href,
+        interceptor: document.documentElement.dataset.fmgInterceptor ?? null,
+        stage: document.documentElement.dataset.fmgStage ?? null,
+        status: document.documentElement.dataset.fmgStatus ?? null,
+      }));
+      throw new Error(
+        `FMG interceptor timeout: ${JSON.stringify(diagnostic)}`,
+        { cause: error }
+      );
+    }
+
+    const state = await this.page.evaluate(() => ({
+      interceptor: document.documentElement.dataset.fmgInterceptor,
+      status: document.documentElement.dataset.fmgStatus,
+    }));
+    if (state.interceptor !== "ready") {
+      throw new Error(`FMG initialization ${state.status ?? "is unavailable"}`);
+    }
   }
 
   public async getUserData(): Promise<Partial<UserData>> {
@@ -57,9 +81,17 @@ export class AxiosPage extends BasePage {
       const { locations, trackedCategoryIds } = window.user ?? {};
       const { notes, presets } = window.mapData ?? {};
 
-      const presetOrdering = presets?.map((preset) => preset.id);
+      const presetOrdering = presets
+        ?.filter((preset) => preset.id > 0)
+        .map((preset) => preset.id);
 
-      return { locations, trackedCategoryIds, notes, presets, presetOrdering };
+      return {
+        locations,
+        trackedCategoryIds,
+        notes,
+        presets: presets?.filter((preset) => preset.id > 0),
+        presetOrdering,
+      };
     });
   }
 }

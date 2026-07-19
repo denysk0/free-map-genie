@@ -1,4 +1,5 @@
 import { BasePage } from "./base";
+import { expect } from "@playwright/test";
 
 import type { Page } from "@playwright/test";
 
@@ -8,7 +9,9 @@ export class PopupPage extends BasePage {
   }
 
   public async goto() {
-    await this.page.goto(`${this.extensionBaseUrl}popup.html`);
+    await this.page.goto(`${this.extensionBaseUrl}popup.html`, {
+      waitUntil: "domcontentloaded",
+    });
     await this.page.getByText("Map").waitFor();
   }
 
@@ -16,6 +19,19 @@ export class PopupPage extends BasePage {
     await this.page
       .locator(`[title="${name}"]`)
       .evaluate((element: HTMLElement) => element.click());
+  }
+
+  public async waitForPageState(state: string) {
+    await this.openTab("page");
+    await this.page.getByText(state, { exact: true }).waitFor();
+  }
+
+  public async addCurrentBookmark() {
+    await this.openTab("bookmarks");
+    const bookmarks = this.page.locator('[class*="bookmarkContainer"]');
+    const previousCount = await bookmarks.count();
+    await this.page.getByText("+", { exact: true }).click();
+    await expect(bookmarks).toHaveCount(previousCount + 1);
   }
 
   public async addGuestProfile() {

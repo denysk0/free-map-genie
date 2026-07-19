@@ -18,6 +18,16 @@
   }
 }
 
+.empty {
+  min-height: 100%;
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--color-light);
+  text-align: center;
+}
+
 @media (max-width: 900px) {
   .save-view {
     padding-top: 3rem;

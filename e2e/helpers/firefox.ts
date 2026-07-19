@@ -56,8 +56,9 @@ export const resolveFirefoxExtensionInfo = async (
       );
     }
 
-    const baseUrl = manifestUrl.replace(/\/manifest\.json(?:\?.*)?$/, "");
-    const extensionId = baseUrl.replace(/^moz-extension:\/\//, "") + "/";
+    const origin = manifestUrl.replace(/\/manifest\.json(?:\?.*)?$/, "");
+    const baseUrl = `${origin}/`;
+    const extensionId = origin.replace(/^moz-extension:\/\//, "") + "/";
 
     return {
       baseUrl,

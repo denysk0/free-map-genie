@@ -8,6 +8,9 @@ globalCache.defineConfig({
 export default defineConfig({
   testDir: "e2e",
   outputDir: "playwright/test-results/",
+  // Service RPCs have their own 60s timeout. Keep the test timeout above it so
+  // failures report the originating service error instead of closing the page.
+  timeout: 90000,
 
   // Fail the build on CI if you accidentally left test.only in the source code.
   forbidOnly: !!process.env.CI,

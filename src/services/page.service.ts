@@ -17,19 +17,21 @@ const validateBookmark: (
 ) => asserts bookmark is Omit<Bookmark, "pageType" | "createdAt"> = (
   bookmark
 ) => {
-  const missing = Object.entries(bookmark)
-    .map(([name, element]) => (element ? name : null))
-    .filter((name) => name === null)
-    .join(", ");
+  const missing = (["title", "url", "preview"] as const).filter(
+    (name) => !bookmark[name]
+  );
 
-  if (missing) {
+  if (missing.length > 0) {
+    const missingNames = missing.join(", ");
     logger.error(
-      "Missing required meta tags for bookmark creation, missing: " + missing,
+      "Missing required meta tags for bookmark creation, missing: " +
+        missingNames,
       window.location.href
     );
 
     throw new Error(
-      "Missing required meta tags for bookmark creation, missing: " + missing
+      "Missing required meta tags for bookmark creation, missing: " +
+        missingNames
     );
   }
 };
@@ -50,31 +52,34 @@ const getPageInfoFromHead = (): PartialBookmark => {
   const imageMeta = document.head.querySelector<HTMLMetaElement>(
     "meta[property='og:image']"
   );
+  const canonical = document.head.querySelector<HTMLLinkElement>(
+    "link[rel='canonical']"
+  );
 
   return {
-    url: urlMeta?.content || null,
-    title: titleMeta?.content || null,
+    url: urlMeta?.content || canonical?.href || window.location.href,
+    title: titleMeta?.content || document.title || null,
     preview: imageMeta?.content || null,
     icon: iconLink?.href || null,
   };
 };
 
 const getPreviewForMap = (preview: ImageUrl | null): ImageUrl | null => {
-  if (window.mapData?.maps.length! <= 1) {
-    return preview;
-  }
+  const mapData = window.mapData;
+  const game = window.game;
+  if (!mapData || !game) return preview;
 
-  const map = window.mapData!.map;
-  const game = window.game!;
+  const map = mapData.map;
   const url = `https://cdn.mapgenie.io/images/games/${game.slug}/maps/${map.slug}.jpg`;
 
   const fallback = typeof preview === "string" ? preview : preview?.fallback;
 
-  return fallback ? { url, fallback } : null;
+  return fallback ? { url, fallback } : url;
 };
 
 export interface PageState {
   failed: boolean;
+  ready: boolean;
   page: Page;
 }
 
@@ -85,16 +90,10 @@ export interface PageDataScope {
 }
 
 export class PageService {
-  private readonly failed: boolean;
-  private readonly page: Page;
+  constructor(private readonly state: PageState) {}
 
-  constructor({ failed, page }: PageState) {
-    this.failed = failed;
-    this.page = page;
-  }
-
-  public async createBookmark(): Promise<Bookmark> {
-    if (this.failed) {
+  public async createBookmark(): Promise<string> {
+    if (this.state.failed) {
       throw new Error("Page script failed to initialize");
     }
 
@@ -103,15 +102,20 @@ export class PageService {
     const params = new URLSearchParams(window.location.search);
     const fmgMapId = params.get("fmgMapId");
 
-    const mapId = fmgMapId ?? window.mapData?.map.id;
+    const mapData = window.mapData;
+    const mapId = fmgMapId ?? mapData?.map.id;
 
     if (mapId) {
-      const map = window.mapData!.map;
-      if (mapId != map.id) {
+      if (!mapData || !window.game) {
+        throw new Error("Current map metadata is unavailable");
+      }
+
+      const map = mapData.map;
+      if (String(mapId) !== String(map.id)) {
         throw new Error("Map ID mismatch");
       }
 
-      const game = window.game!;
+      const game = window.game;
 
       preview = getPreviewForMap(preview);
 
@@ -122,30 +126,39 @@ export class PageService {
       }
     }
 
-    if (fmgMapId) {
-      url = `${url}?fmgMapId=${fmgMapId}`;
-    }
-
     const bookmark = { url, preview, title, icon };
     validateBookmark(bookmark);
 
+    if (fmgMapId) {
+      const bookmarkUrl = new URL(bookmark.url, window.location.href);
+      bookmarkUrl.searchParams.set("fmgMapId", fmgMapId);
+      bookmark.url = bookmarkUrl.href;
+    }
+
     const pageType = await getPageType();
 
-    return {
+    return JSON.stringify({
       ...bookmark,
       pageType: pageType,
       createdAt: String(Date.now()),
-    };
+    } satisfies Bookmark);
   }
 
   public async getInfo(): Promise<Record<string, any>> {
-    if (this.failed) {
+    if (this.state.failed) {
       return {
         state: "crashed",
       };
     }
 
-    const info = await this.page.info();
+    if (!this.state.ready) {
+      return {
+        pageType: await getPageType(),
+        state: "initializing",
+      };
+    }
+
+    const info = await this.state.page.info();
     return {
       pageType: await getPageType(),
       state: "running",
@@ -156,7 +169,7 @@ export class PageService {
   public async getHealthSnapshot() {
     const snapshot = createEmptyHealthSnapshot();
 
-    if (this.failed) {
+    if (this.state.failed) {
       snapshot.components.pageBridge = {
         state: "failed",
         detail: "Page script failed to initialize",
@@ -167,7 +180,18 @@ export class PageService {
       return snapshot;
     }
 
-    const health = this.page.health();
+    if (!this.state.ready) {
+      snapshot.components.pageBridge = {
+        state: "initializing",
+        detail: "Page script is initializing",
+        updatedAt: Date.now(),
+      };
+      snapshot.overall = "initializing";
+      snapshot.updatedAt = Date.now();
+      return snapshot;
+    }
+
+    const health = this.state.page.health();
     const updatedAt = Date.now();
 
     snapshot.components.pageBridge = {
@@ -201,16 +225,19 @@ export class PageService {
   }
 
   public async getDataScope(): Promise<PageDataScope> {
-    if (this.failed) {
+    if (this.state.failed) {
       throw new Error("Page script failed to initialize");
     }
+    if (!this.state.ready) {
+      throw new Error("Page script is still initializing");
+    }
 
-    const info = await this.page.info();
+    const info = await this.state.page.info();
     if (!Number.isSafeInteger(info.gameId) || info.gameId <= 0) {
       throw new Error("Current game is unavailable");
     }
 
-    const { mapId, locationIds } = await this.page.dataScope();
+    const { mapId, locationIds } = await this.state.page.dataScope();
     if (mapId !== null && (!Number.isSafeInteger(mapId) || mapId <= 0)) {
       throw new Error("Current map is unavailable");
     }

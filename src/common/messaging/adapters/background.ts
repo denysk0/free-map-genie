@@ -35,6 +35,7 @@ export default class BackgroundAdapter extends Adapter {
   private readonly sessions = new Map<Browser.runtime.Port, RuntimeSession>();
   private readonly tabSessions = new Map<string, TabSession>();
   private readonly callbacks: Set<OnMessageCallback> = new Set();
+  private lastMapgenieTabId?: number;
 
   private readonly onConnect = (port: Browser.runtime.Port) => {
     this.handlePort(port);
@@ -43,6 +44,15 @@ export default class BackgroundAdapter extends Adapter {
   private readonly onTabRemoved = (tabId: number) => {
     this.tabSessions.delete(String(tabId));
     delete this.ports[String(tabId)];
+    if (this.lastMapgenieTabId === tabId) {
+      this.lastMapgenieTabId = undefined;
+    }
+  };
+
+  private readonly onTabActivated = ({ tabId }: { tabId: number }) => {
+    if (this.tabSessions.has(String(tabId))) {
+      this.lastMapgenieTabId = tabId;
+    }
   };
 
   public constructor() {
@@ -56,12 +66,35 @@ export default class BackgroundAdapter extends Adapter {
 
     browser.runtime.onConnect.addListener(this.onConnect);
     browser.tabs.onRemoved.addListener(this.onTabRemoved);
+    browser.tabs.onActivated?.addListener(this.onTabActivated);
   }
 
   private async getActiveTab(): Promise<Browser.tabs.Tab | undefined> {
-    return browser.tabs
+    const active = await browser.tabs
       .query({ active: true, currentWindow: true })
       .then((tabs) => tabs[0]);
+    if (active?.id !== undefined && this.tabSessions.has(String(active.id))) {
+      this.lastMapgenieTabId = active.id;
+      return active;
+    }
+    if (
+      this.lastMapgenieTabId === undefined ||
+      typeof browser.tabs.get !== "function"
+    ) {
+      return active;
+    }
+    try {
+      const fallback = await browser.tabs.get(this.lastMapgenieTabId);
+      if (
+        fallback?.id !== undefined &&
+        this.tabSessions.has(String(fallback.id))
+      ) {
+        return fallback;
+      }
+    } catch {
+      this.lastMapgenieTabId = undefined;
+    }
+    return active;
   }
 
   private getKeyForTab(tab?: Browser.tabs.Tab) {
@@ -122,6 +155,9 @@ export default class BackgroundAdapter extends Adapter {
     const extensionRoot = browser.runtime.getURL("");
     const isTopPage =
       port.sender?.frameId === 0 && !senderUrl.startsWith(extensionRoot);
+    if (isTopPage && port.sender?.tab?.id !== undefined) {
+      this.lastMapgenieTabId = port.sender.tab.id;
+    }
 
     const existing = this.tabSessions.get(key);
     if (!existing) {
@@ -253,7 +289,9 @@ export default class BackgroundAdapter extends Adapter {
   public disconnect() {
     browser.runtime.onConnect.removeListener(this.onConnect);
     browser.tabs.onRemoved.removeListener(this.onTabRemoved);
+    browser.tabs.onActivated?.removeListener(this.onTabActivated);
     this.sessions.clear();
     this.tabSessions.clear();
+    this.lastMapgenieTabId = undefined;
   }
 }

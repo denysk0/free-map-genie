@@ -19,6 +19,10 @@ import {
   countUserDataRecords,
   type UserData,
 } from "@/common/storage";
+import {
+  Note as NoteSchema,
+  Preset as PresetSchema,
+} from "@/common/storage/format";
 import type { LegacyMigrationSnapshot } from "@/common/storage/migration";
 import { validatePresetOrdering } from "@/common/storage/ownership";
 import type { Bookmark } from "@/common/bookmark";
@@ -524,7 +528,7 @@ class BackendService {
 
   public async addActiveNote(
     gameId: number,
-    note: Omit<MG.Note, "id" | "created_at">
+    note: Omit<MG.Note, "id" | "created_at"> | string
   ) {
     return this.addNote(await this.getActiveKey(gameId), note);
   }
@@ -532,10 +536,11 @@ class BackendService {
   public async updateActiveNote(
     gameId: number,
     id: string,
-    updates: Partial<MG.Note>
+    updates: Partial<MG.Note> | string
   ) {
     const key = await this.getActiveKey(gameId);
-    return this.database.notes.updateForKey(key, id, updates);
+    const input = typeof updates === "string" ? JSON.parse(updates) : updates;
+    return this.database.notes.updateForKey(key, id, input);
   }
 
   public async deleteActiveNote(gameId: number, id: string) {
@@ -545,7 +550,7 @@ class BackendService {
 
   public async addActivePreset(
     gameId: number,
-    preset: Omit<MG.Preset, "id" | "order">,
+    preset: Omit<MG.Preset, "id" | "order"> | string,
     ordering: number[]
   ) {
     return this.addPreset(await this.getActiveKey(gameId), preset, ordering);
@@ -598,22 +603,33 @@ class BackendService {
     );
   }
 
-  private async addNote(key: Key, note: Omit<MG.Note, "id" | "created_at">) {
+  private async addNote(
+    key: Key,
+    note: Omit<MG.Note, "id" | "created_at"> | string
+  ) {
     await this.ready();
     const created_at = new Date().toISOString();
+    const input = typeof note === "string" ? JSON.parse(note) : note;
+    const normalized = NoteSchema.omit({ id: true }).parse({
+      ...input,
+      user_id: key.userId,
+      created_at,
+    });
+    const { user_id, ...storedNote } = normalized;
     const id = await this.storageOperation("adding a note", () =>
-      this.database.notes.add(key, { ...note, created_at })
+      this.database.notes.add(key, storedNote)
     );
-    const user_id = key.userId;
-    return { ...note, user_id, created_at, id };
+    return { ...normalized, id };
   }
 
   private async addPreset(
     key: Key,
-    preset: Omit<MG.Preset, "id" | "order">,
+    preset: Omit<MG.Preset, "id" | "order"> | string,
     ordering: number[]
   ) {
     await this.ready();
+    const input = typeof preset === "string" ? JSON.parse(preset) : preset;
+    const normalized = PresetSchema.omit({ id: true, order: true }).parse(input);
     return this.storageOperation("adding a preset", () =>
       this.database.transaction(
         "rw",
@@ -621,11 +637,11 @@ class BackendService {
         this.database.presetsOrdering.table,
         async () => {
           const order = ordering.length;
-          const id = await this.database.presets.add(key, preset);
+          const id = await this.database.presets.add(key, normalized);
 
           await this.reorderPresets(key, [...ordering, id]);
 
-          return { ...preset, order, id };
+          return { ...normalized, order, id };
         }
       )
     );
@@ -644,11 +660,23 @@ class BackendService {
     return this.trackRead("bookmark list", () => this.database.bookmarks.get());
   }
 
-  public async addBookmark(bookmark: Omit<Bookmark, "createdAt">) {
+  public async addBookmark(bookmark: Omit<Bookmark, "createdAt"> | string) {
     await this.ready();
+    const input = typeof bookmark === "string" ? JSON.parse(bookmark) : bookmark;
+    if (
+      typeof input !== "object" ||
+      input === null ||
+      typeof input.title !== "string" ||
+      typeof input.url !== "string" ||
+      !(typeof input.preview === "string" ||
+        (typeof input.preview === "object" && input.preview !== null)) ||
+      typeof input.pageType !== "string"
+    ) {
+      throw new Error("Invalid bookmark data");
+    }
     const createdAt = new Date().toISOString();
     await this.trackWrite("bookmark add", () =>
-      this.database.bookmarks.add({ ...bookmark, createdAt })
+      this.database.bookmarks.add({ ...input, createdAt })
     );
   }
 

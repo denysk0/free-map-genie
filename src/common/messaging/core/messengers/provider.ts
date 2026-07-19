@@ -18,16 +18,23 @@ export class ProviderMessenger<
     return String(error);
   }
 
+  private sendResponse(message: Message, response: Message) {
+    const outbound = {
+      ...message,
+      ...response,
+    };
+
+    delete outbound.hops;
+    this.sendMessage(outbound);
+  }
+
   public pong(message: M) {
     const response = this.createMessage({
       id: message.id,
       type: "pong",
     });
 
-    this.sendMessage({
-      ...message,
-      ...response,
-    });
+    this.sendResponse(message, response);
   }
 
   public respondInvokeSuccess(message: Message, data: any) {
@@ -40,10 +47,7 @@ export class ProviderMessenger<
       data,
     });
 
-    this.sendMessage({
-      ...message,
-      ...response,
-    });
+    this.sendResponse(message, response);
   }
 
   public respondInvokeFail(message: Message, error: any) {
@@ -58,9 +62,6 @@ export class ProviderMessenger<
       error: encodedError,
     });
 
-    this.sendMessage({
-      ...message,
-      ...response,
-    });
+    this.sendResponse(message, response);
   }
 }

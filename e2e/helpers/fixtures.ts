@@ -93,8 +93,6 @@ export const test = base.extend<ExtensionFixtures>({
     await cacheRoute.GET("**/*.{png,jpg,jpeg,webp,gif}*");
     await cacheRoute.GET("**/*.{css,js,json}*");
     await cacheRoute.GET("**/*.{woff2,woff,tff}*");
-    await cacheRoute.GET("https://mapgenie.io/**");
-    await cacheRoute.GET("https://rdr2map.com/**");
 
     await use(page);
   },

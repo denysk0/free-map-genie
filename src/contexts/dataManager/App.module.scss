@@ -66,6 +66,7 @@
 
     .icon-btn {
       width: 200px;
+      flex: 0 0 200px;
       display: flex;
       gap: 10px;
       align-items: center;
@@ -74,11 +75,14 @@
     }
 
     .action-btn {
+      width: auto;
+      flex: 0 0 auto;
       min-width: 130px;
       min-height: 44px;
     }
 
     .status {
+      min-width: min(180px, 25%);
       margin-right: auto;
       overflow-wrap: anywhere;
     }
@@ -168,7 +172,7 @@
       .icon-btn {
         width: 100%;
         justify-content: center;
-        flex: 1;
+        flex: 1 0 100%;
       }
 
       .action-btn {
@@ -176,6 +180,7 @@
       }
 
       .status {
+        min-width: 0;
         flex: 1 0 100%;
       }
     }

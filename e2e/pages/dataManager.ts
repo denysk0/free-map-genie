@@ -8,7 +8,9 @@ export class DataManagerPage extends BasePage {
   }
 
   public async goto() {
-    await this.page.goto(`${this.extensionBaseUrl}dataManager.html`);
+    await this.page.goto(`${this.extensionBaseUrl}dataManager.html`, {
+      waitUntil: "domcontentloaded",
+    });
     await this.page.getByText("Saves").waitFor();
   }
 

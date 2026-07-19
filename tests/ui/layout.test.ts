@@ -18,6 +18,8 @@ test("keeps data manager controls touch sized and inside safe areas", () => {
   assert.match(dataManagerCss, /safe-area-inset-top/);
   assert.match(dataManagerCss, /100dvh/);
   assert.match(dataManagerCss, /min-height: 44px/);
+  assert.match(dataManagerCss, /\.action-btn\s*{[^}]*width: auto/s);
+  assert.match(dataManagerCss, /\.status\s*{[^}]*min-width:/s);
 });
 
 test("allows long popup action labels to wrap", () => {

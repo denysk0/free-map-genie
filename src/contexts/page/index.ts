@@ -125,11 +125,17 @@ export default defineUnlistedScript(async () => {
   let failed: boolean = false;
   let pageType: PageType = "unknown";
   let pageScript: Awaited<ReturnType<typeof getPageScript>> = null;
+  let pageState: import("@/services/page.service").PageState | null = null;
   let stopped = false;
   let offSession: (() => void) | undefined;
   let stopAuthCapture = () => {};
 
-  const publishStatus = (status: "ready" | "failed") => {
+  const setStage = (stage: string) => {
+    document.documentElement.dataset.fmgStage = stage;
+  };
+
+  const publishStatus = (status: "injected" | "ready" | "failed") => {
+    document.documentElement.dataset.fmgStatus = status;
     window.dispatchEvent(
       new CustomEvent(PAGE_STATUS_EVENT, {
         detail: { status },
@@ -138,7 +144,7 @@ export default defineUnlistedScript(async () => {
   };
 
   // Confirms injection to the content script. Full init reports separately.
-  publishStatus("ready");
+  publishStatus("injected");
 
   const stopPage = async () => {
     if (stopped) return;
@@ -154,11 +160,13 @@ export default defineUnlistedScript(async () => {
   window.addEventListener("pagehide", stopPage, { once: true });
 
   try {
+    setStage("frame-scope");
     if (!isSupportedFrameScope(getCurrentFrameScope())) {
       return;
     }
 
     const backend = backendService.use();
+    setStage("page-type");
     pageType = await getPageType();
     pageScript = await getPageScript(pageType);
 
@@ -166,8 +174,13 @@ export default defineUnlistedScript(async () => {
       return;
     }
 
+    pageState = { failed: false, ready: false, page: pageScript };
+    pageService.provide(pageState);
+
+    setStage("auth-capture");
     stopAuthCapture = await installAuthSessionCapture(backend);
 
+    setStage("backend-profile");
     await initializeBackendUserState(backend, pageType);
 
     if (checkReload()) return;
@@ -177,7 +190,9 @@ export default defineUnlistedScript(async () => {
     MapgenieAdBlocker.start();
     MapgenieAdBlocker.removePrivacyPopup();
 
+    setStage("page-start");
     await pageScript.start();
+    pageState.ready = true;
 
     let initialSession = true;
     let reconnecting = Promise.resolve();
@@ -198,9 +213,12 @@ export default defineUnlistedScript(async () => {
     });
 
     logger.log(`Page ${pageType} script initialized.`);
+    setStage("ready");
     publishStatus("ready");
   } catch (err) {
     failed = true;
+    setStage("failed");
+    if (pageState) pageState.failed = true;
     logger.error(`Page ${pageType} script failed to initialize.`, err);
     await stopPage();
   } finally {
@@ -212,9 +230,5 @@ export default defineUnlistedScript(async () => {
     } else {
       await extension.unmountLoadingOverlay();
     }
-  }
-
-  if (pageScript) {
-    pageService.provide({ failed, page: pageScript });
   }
 });

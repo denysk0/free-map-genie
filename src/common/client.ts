@@ -65,11 +65,13 @@ export class Client {
     const axios = await waitForProperty(window, "axios", 10000, signal);
     this.interceptor = new AxiosInterceptor(axios!);
     this.registerHandlers();
+    document.documentElement.dataset.fmgInterceptor = "ready";
   }
 
   public uninstallInterceptor() {
     this.interceptor?.uninstall();
     this.interceptor = undefined;
+    delete document.documentElement.dataset.fmgInterceptor;
   }
 
   public async getData() {
@@ -241,9 +243,31 @@ export class Client {
       "/api/v1/user/notes",
       async (ctx) => {
         logger.debug("Intercepted note create request", ctx);
+        const {
+          map_id,
+          title,
+          description,
+          color,
+          category,
+          latitude,
+          longitude,
+          user_id,
+        } = ctx.postData;
         const note = await this.backend.addActiveNote(
           this.gameId,
-          ctx.postData
+          JSON.stringify({
+            map_id,
+            title,
+            description,
+            color,
+            category,
+            latitude,
+            longitude,
+            user_id:
+              typeof user_id === "number" && Number.isSafeInteger(user_id)
+                ? user_id
+                : (window.user?.id ?? 0),
+          })
         );
         ctx.block(note);
       }
@@ -256,7 +280,7 @@ export class Client {
         await this.backend.updateActiveNote(
           this.gameId,
           ctx.params.id,
-          ctx.postData
+          JSON.stringify(ctx.postData)
         );
         ctx.block();
       }
@@ -275,10 +299,17 @@ export class Client {
       "/api/v1/user/presets",
       async (ctx) => {
         logger.debug("Intercepted preset create request", ctx);
-        const { ordering, ...presetData } = ctx.postData;
+        const data = ctx.postData as MG.Api.PresetPostData & {
+          category_ids?: number[];
+        };
+        const { ordering } = data;
+        const presetData = {
+          title: data.title,
+          categories: data.categories ?? data.category_ids ?? [],
+        };
         const preset = await this.backend.addActivePreset(
           this.gameId,
-          presetData,
+          JSON.stringify(presetData),
           ordering
         );
         ctx.block(preset);

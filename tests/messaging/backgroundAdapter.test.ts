@@ -67,3 +67,55 @@ test("keeps a tab session across reconnects and rotates it on navigation", () =>
 
   adapter.disconnect();
 });
+
+test("routes extension-page requests to the last connected MapGenie tab", async () => {
+  const onConnect = new BrowserEvent<(port: FakePort) => void>();
+  const onRemoved = new BrowserEvent<(tabId: number) => void>();
+  const onActivated = new BrowserEvent<(info: { tabId: number }) => void>();
+  const mapTab = { id: 7, url: "https://rdr2map.com/" };
+  (globalThis as any).browser = {
+    runtime: {
+      lastError: undefined,
+      onConnect,
+      getURL: () => "moz-extension://test/",
+    },
+    tabs: {
+      get: async (tabId: number) => (tabId === mapTab.id ? mapTab : undefined),
+      onActivated,
+      onRemoved,
+      query: async () => [
+        { id: 99, url: "moz-extension://test/dataManager.html" },
+      ],
+    },
+  };
+
+  const adapter = new BackgroundAdapter();
+  const mapPort = new FakePort("map-client");
+  (mapPort as any).sender.tab = mapTab;
+  (mapPort as any).sender.url = mapTab.url;
+  onConnect.emit(mapPort);
+
+  const extensionPort = new FakePort("extension-client");
+  (extensionPort as any).sender = {
+    frameId: 0,
+    url: "moz-extension://test/dataManager.html",
+  };
+  onConnect.emit(extensionPort);
+
+  mapPort.sent.splice(0);
+  extensionPort.sent.splice(0);
+  await adapter.sendMessage({
+    id: "request-id",
+    type: "invoke",
+    sender: "user",
+    path: ["getHealthSnapshot"],
+    namespace: "PageService",
+    timeStamp: Date.now(),
+    args: [],
+  });
+
+  assert.equal(mapPort.sent.length, 1);
+  assert.equal(extensionPort.sent.length, 1);
+  assert.equal(mapPort.sent[0].message.id, "request-id");
+  adapter.disconnect();
+});

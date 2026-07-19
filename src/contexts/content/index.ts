@@ -13,6 +13,7 @@ import legacyMigrationService from "@/services/legacyMigration.service";
 import { contentLoggerService } from "@/services/logger.service";
 
 const PAGE_STATUS_EVENT = "fmg:page-status";
+const PAGE_START_TIMEOUT = 45000;
 
 const showFallbackError = () => {
   const existing = document.getElementById("fmg-fatal-state");
@@ -73,24 +74,48 @@ export default defineContentScript({
     legacyMigrationService.provide();
     let overlayMounted = false;
     let statusTimeout: number | undefined;
+    const clearStatusTimeout = () => {
+      if (statusTimeout === undefined) return;
+      window.clearTimeout(statusTimeout);
+      statusTimeout = undefined;
+    };
+    const armStatusTimeout = () => {
+      clearStatusTimeout();
+      statusTimeout = window.setTimeout(() => {
+        statusTimeout = undefined;
+        if (overlayMounted) {
+          extension.showFatalState("FMG failed to start.");
+        }
+        if (shouldShowInlineFatal()) {
+          showFallbackError();
+        }
+        window.removeEventListener(
+          PAGE_STATUS_EVENT,
+          onPageStatus as EventListener
+        );
+      }, PAGE_START_TIMEOUT);
+    };
     const onPageStatus = (event: Event) => {
       const detail = (event as CustomEvent<{ status?: string }>).detail;
-      if (statusTimeout !== undefined) {
-        window.clearTimeout(statusTimeout);
-        statusTimeout = undefined;
+      if (detail?.status === "injected") {
+        armStatusTimeout();
+        return;
       }
-      if (detail?.status !== "failed") return;
-      if (shouldShowInlineFatal()) {
+      if (detail?.status === "ready" || detail?.status === "failed") {
+        clearStatusTimeout();
+        window.removeEventListener(
+          PAGE_STATUS_EVENT,
+          onPageStatus as EventListener
+        );
+      }
+      if (detail?.status === "failed" && shouldShowInlineFatal()) {
         showFallbackError();
       }
     };
     window.addEventListener(
       "pagehide",
       () => {
-        if (statusTimeout !== undefined) {
-          window.clearTimeout(statusTimeout);
-          statusTimeout = undefined;
-        }
+        clearStatusTimeout();
         extension.unmountLoadingOverlay();
         extension.unmountPopup();
         window.removeEventListener(
@@ -106,29 +131,19 @@ export default defineContentScript({
       overlayMounted = true;
       await extension.mountPopup();
       window.addEventListener(PAGE_STATUS_EVENT, onPageStatus as EventListener);
+      armStatusTimeout();
       await injectScript("/page.js", { keepInDom: true });
-      statusTimeout = window.setTimeout(() => {
-        statusTimeout = undefined;
-        if (overlayMounted) {
-          extension.showFatalState("FMG failed to start.");
-        }
-        if (shouldShowInlineFatal()) {
-          showFallbackError();
-        }
-      }, 15000);
     } catch (err) {
+      clearStatusTimeout();
+      window.removeEventListener(
+        PAGE_STATUS_EVENT,
+        onPageStatus as EventListener
+      );
       logger.error("Failed to inject the page script.", err);
       if (overlayMounted) {
         extension.showFatalState("FMG failed to start.");
       } else {
         showFallbackError();
-      }
-    } finally {
-      if (statusTimeout === undefined) {
-        window.removeEventListener(
-          PAGE_STATUS_EVENT,
-          onPageStatus as EventListener
-        );
       }
     }
   },

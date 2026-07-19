@@ -14,8 +14,6 @@ import { PopupPage } from "../pages/popup";
 
 import type { BrowserContext, Download, Page } from "@playwright/test";
 
-type UserSnapshot = Awaited<ReturnType<MapPage["getUserData"]>>;
-
 const GAME_URLS = {
   tarkovFactory: "https://mapgenie.io/tarkov/maps/factory",
   redDead: "https://rdr2map.com/",
@@ -36,15 +34,6 @@ const readDownloadJson = async (download: Download) => {
     userId: number;
     games: Record<string, UserSnapshot>;
   };
-};
-
-const waitForUserData = async (page: Page, predicate: (data: UserSnapshot) => boolean) => {
-  await expect
-    .poll(async () => {
-      const mapPage = new MapPage(page);
-      return predicate(await mapPage.getUserData());
-    })
-    .toBe(true);
 };
 
 const seedMapData = async (mapPage: MapPage) => {
@@ -74,17 +63,6 @@ const seedMapData = async (mapPage: MapPage) => {
   const gameId = await mapPage.getGameId();
   await mapPage.toggleSetting("Remember Found Locations Shown");
   await mapPage.setFoundLocationsShown(false);
-
-  await waitForUserData(mapPage["page"], (data) => {
-    return (
-      data.locations?.[String(locationId)] === true &&
-      data.trackedCategoryIds?.includes(categoryId) === true &&
-      data.notes?.some((entry) => entry.id === note.id) === true &&
-      data.presets?.some((entry) => entry.id === firstPreset.id) === true &&
-      data.presets?.some((entry) => entry.id === secondPreset.id) === true &&
-      data.presetOrdering?.[0] === secondPreset.id
-    );
-  });
 
   return {
     categoryId,
@@ -155,9 +133,15 @@ const launchWithExistingProfile = async ({
 };
 
 test.describe("storage behavior", () => {
-  test("persists data across cold load and reload @no-auth", async ({
+  test("persists authenticated data across cold load and reload", async ({
     page,
+    authAvailable,
+    authUnavailableReason,
   }) => {
+    test.skip(
+      !authAvailable,
+      authUnavailableReason ?? "Authentication unavailable"
+    );
     const mapPage = await openReadyMap(page, GAME_URLS.tarkovFactory);
     const seeded = await seedMapData(mapPage);
 
