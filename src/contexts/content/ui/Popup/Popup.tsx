@@ -28,6 +28,7 @@ export class Popup extends IsolatedComponent<Popup.Props> {
         await BrowserUtils.getCssUrl(),
         browser.runtime.getURL("/assets/fmg-icons.css"),
       ],
+      required: true,
     };
   }
 

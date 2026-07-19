@@ -8,6 +8,7 @@ export class RememberTagFiltersSetting extends CustomSetting {
   private tagLinks: JQuery<HTMLDivElement> = $();
 
   private loading = false;
+  private unsubscribe?: () => void;
 
   public get enabled() {
     return this.setting.value !== null;
@@ -18,7 +19,7 @@ export class RememberTagFiltersSetting extends CustomSetting {
   }
 
   private interceptSelectedTagFilterChanges() {
-    this.store.subscribe(() => {
+    this.unsubscribe = this.store.subscribe(() => {
       if (!this.loaded) return;
       if (this.loading) return;
 
@@ -116,5 +117,10 @@ export class RememberTagFiltersSetting extends CustomSetting {
     this.tagSettings.forEach((setting) => {
       setting.value = null;
     });
+  }
+
+  protected onDispose() {
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
   }
 }

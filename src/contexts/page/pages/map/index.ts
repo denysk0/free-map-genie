@@ -2,7 +2,6 @@ import { Page } from "../page";
 import { UI } from "./ui";
 
 import { Client } from "@/common/client";
-import { activateBlockedMapgenieScript } from "@/common/mapgenie";
 import { mapDataUtils } from "@/common/mapgenie";
 import { waitForProperty } from "@/common/object";
 
@@ -12,13 +11,23 @@ import { LazyGetter } from "lazy-get-decorator";
 export class MapPage extends Page {
   private client = new Client();
   private ui = new UI();
+  private readonly timers = new Set<number>();
+  private readonly onLocationMarked = (e: CustomEvent<Client.LocationEvent>) => {
+    window.dispatchEvent(
+      new CustomEvent<Client.LocationEvent>("locationMarked", {
+        detail: e.detail,
+      })
+    );
+  };
 
   private async withTimeout<T>(
     promise: Promise<T>,
     timeout: number,
     message: string
   ) {
+    this.assertActive();
     let handle: number | undefined;
+    let abortHandler: (() => void) | undefined;
 
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       handle = window.setTimeout(
@@ -27,16 +36,23 @@ export class MapPage extends Page {
       );
     });
 
+    const aborted = new Promise<never>((_resolve, reject) => {
+      abortHandler = () => reject(this.signal.reason ?? new Error("Aborted"));
+      this.signal.addEventListener("abort", abortHandler, { once: true });
+    });
+
     try {
-      return await Promise.race([promise, timeoutPromise]);
+      return await Promise.race([promise, timeoutPromise, aborted]);
     } finally {
       if (handle !== undefined) {
         window.clearTimeout(handle);
       }
+      if (abortHandler) this.signal.removeEventListener("abort", abortHandler);
     }
   }
 
   private async setupUser() {
+    this.assertActive();
     const user = window.user;
     if (!user) return;
 
@@ -46,17 +62,11 @@ export class MapPage extends Page {
 
     window.mapData!.maxMarkedLocations = Infinity;
 
-    try {
-      const activeUserId = await this.withTimeout(
-        this.client.getActiveUserId(),
-        5000,
-        "Active FMG profile lookup"
-      );
-
-      user.id = activeUserId ?? user.id;
-    } catch (err) {
-      logger.warn("Could not load active FMG profile before map boot.", err);
+    const activeUserId = await this.client.getActiveUserId();
+    if (activeUserId === undefined) {
+      throw new Error("Active FMG profile is unavailable");
     }
+    user.id = activeUserId;
   }
 
   private getTrackedCategoryIdsForCurrentMap(categoryIds: number[]) {
@@ -146,10 +156,11 @@ export class MapPage extends Page {
   }
 
   private async waitForMapObject(timeout = 5000) {
-    await waitForProperty(window, "mapManager");
+    await waitForProperty(window, "mapManager", 10000, this.signal);
 
     const deadline = Date.now() + timeout;
     while (!window.mapManager?.map && Date.now() < deadline) {
+      this.assertActive();
       await new Promise((resolve) => window.setTimeout(resolve, 100));
     }
 
@@ -317,14 +328,7 @@ export class MapPage extends Page {
   }
 
   private setupEventListeners() {
-    this.client.on("locationMarked", (e) => {
-      // Forward to guide page
-      window.dispatchEvent(
-        new CustomEvent<Client.LocationEvent>("locationMarked", {
-          detail: e.detail,
-        })
-      );
-    });
+    this.client.on("locationMarked", this.onLocationMarked);
   }
 
   private fixAltMapSdk() {
@@ -350,7 +354,7 @@ export class MapPage extends Page {
   }
 
   private async login() {
-    await waitForProperty(window, "mapManager");
+    await waitForProperty(window, "mapManager", 10000, this.signal);
 
     const $loginLink = $(`#user-panel a[href$="/login"]`);
     if ($loginLink.length > 0) {
@@ -366,19 +370,17 @@ export class MapPage extends Page {
   private async activateMapScript() {
     if (window.mapManager) return;
 
-    const activated = await activateBlockedMapgenieScript("map");
-    if (!activated) {
-      logger.warn("MapGenie map script not found.");
-      return;
+    try {
+      await waitForProperty(window, "mapManager", 30000, this.signal);
+    } catch (err) {
+      logger.warn("MapGenie map script did not initialize in time.", err);
     }
-
-    await waitForProperty(window, "mapManager", 30000);
   }
 
   private async installRequestInterceptor() {
     try {
       await this.withTimeout(
-        this.client.installInterceptor(),
+        this.client.installInterceptor(this.signal),
         10000,
         "FMG request interceptor installation"
       );
@@ -388,12 +390,14 @@ export class MapPage extends Page {
   }
 
   public async start() {
-    await waitForProperty(window, "mapData");
+    this.assertActive();
+    await waitForProperty(window, "mapData", 10000, this.signal);
 
     await this.setupUser();
 
     // Load map data and heatmaps for pro maps and maps with heatmaps
     await this.loadRemoteMapData();
+    this.assertActive();
 
     // MapGenie stores tracked categories per game. Only pass categories that
     // exist on this map or its map script may fail during initialization.
@@ -409,6 +413,7 @@ export class MapPage extends Page {
 
     // Unlock pro map links
     await this.unlockMapLinks();
+    this.assertActive();
 
     if (!window.user) {
       await this.activateMapScript();
@@ -421,21 +426,17 @@ export class MapPage extends Page {
       return;
     }
 
+    let persistenceReady = false;
     try {
-      await this.withTimeout(
-        (async () => {
-          // Request persistend storage
-          await this.client.storageRequestPersist();
-
-          // Login client from map data
-          this.client.loginFromMap();
-
-          // Load user data
-          await this.loadUserData();
-        })(),
-        5000,
-        "FMG user data loading"
-      );
+      try {
+        await this.client.storageRequestPersist();
+      } catch (err) {
+        logger.debug("Persistent storage request failed.", err);
+      }
+      this.client.loginFromMap();
+      await this.loadUserData();
+      this.assertActive();
+      persistenceReady = true;
     } catch (err) {
       logger.error("Failed to load FMG user data, loading map anyway.", err);
     }
@@ -446,14 +447,50 @@ export class MapPage extends Page {
     this.lockProData();
 
     await this.activateMapScript();
-    await this.installRequestInterceptor();
-    await this.syncSavedLocationsToMap();
+    if (persistenceReady) {
+      await this.installRequestInterceptor();
+      await this.syncSavedLocationsToMap();
+    }
 
     this.setupEventListeners();
     await this.ui.mount();
 
     // Restore fmgMapId param on pro maps
     this.restoreFmgMapId();
+
+    this.forceProUiRefresh();
+  }
+
+  private forceProUiRefresh() {
+    const fire = () => {
+      try {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("focus"));
+        window.dispatchEvent(new Event("resize"));
+      } catch {}
+    };
+    fire();
+    [600, 1800].forEach((delay) => {
+      const timer = window.setTimeout(() => {
+        this.timers.delete(timer);
+        if (!this.signal.aborted) fire();
+      }, delay);
+      this.timers.add(timer);
+    });
+  }
+
+  public stop() {
+    super.stop();
+    this.client.off("locationMarked", this.onLocationMarked);
+    this.client.uninstallInterceptor();
+    this.timers.forEach((timer) => window.clearTimeout(timer));
+    this.timers.clear();
+    this.ui.unmount();
+  }
+
+  public async reconnect() {
+    this.assertActive();
+    if (this.client.isLoggedIn) await this.installRequestInterceptor();
   }
 
   public async info() {

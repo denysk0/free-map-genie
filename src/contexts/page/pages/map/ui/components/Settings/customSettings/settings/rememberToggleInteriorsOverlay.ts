@@ -4,6 +4,8 @@ export class RememberToggleInteriorsOverlaySetting extends CustomSetting {
   public readonly label = "Remember Interiors Overlay";
 
   private setting!: StorageEntry<boolean>;
+  private original?: MG.MapManager["setImageOverlaysVisible"];
+  private replacement?: MG.MapManager["setImageOverlaysVisible"];
 
   public get enabled() {
     return this.setting.value !== null;
@@ -14,14 +16,16 @@ export class RememberToggleInteriorsOverlaySetting extends CustomSetting {
   }
 
   private interceptToggleImageOverlays() {
-    const _setImageOverlaysVisible = window.mapManager!.setImageOverlaysVisible;
-    window.mapManager!.setImageOverlaysVisible = (visible: boolean) => {
-      _setImageOverlaysVisible.call(window.mapManager, visible);
+    const manager = window.mapManager!;
+    this.original = manager.setImageOverlaysVisible;
+    this.replacement = (visible: boolean) => {
+      this.original!.call(manager, visible);
 
       if (this.enabled) {
         this.setting.value = !visible;
       }
     };
+    manager.setImageOverlaysVisible = this.replacement;
   }
 
   private isInteriorsDisabled(): boolean {
@@ -60,5 +64,12 @@ export class RememberToggleInteriorsOverlaySetting extends CustomSetting {
 
   protected disable(): void {
     this.setting.value = null;
+  }
+
+  protected onDispose() {
+    const manager = window.mapManager;
+    if (manager && manager.setImageOverlaysVisible === this.replacement) {
+      manager.setImageOverlaysVisible = this.original!;
+    }
   }
 }

@@ -1,7 +1,6 @@
 import { Page } from "../page";
 
 import { Client } from "@/common/client";
-import { activateBlockedMapgenieScript } from "@/common/mapgenie";
 import { waitForProperty } from "@/common/object";
 import { waitForElement } from "@/common/dom";
 
@@ -14,6 +13,19 @@ export class GuidePage extends Page {
   private readonly state = new GuideState();
 
   private readonly client = new Client();
+  private mapWindow?: Window;
+  private mapElement?: HTMLIFrameElement;
+  private readonly onLocationMarked = (
+    e: CustomEvent<Client.LocationEvent>
+  ) => {
+    const { locationId, found } = e.detail;
+    this.state.markLocationFound(locationId, found);
+  };
+  private readonly onMapLoad = () => {
+    void this.attachMapListener().catch((error) => {
+      if (!this.signal.aborted) logger.warn("Could not reconnect guide map.", error);
+    });
+  };
 
   private async loadUserData() {
     if (!window.user) {
@@ -34,13 +46,20 @@ export class GuidePage extends Page {
   }
 
   private async getMapElement() {
-    return waitForElement<HTMLIFrameElement>(document, "#sticky-map iframe");
+    return waitForElement<HTMLIFrameElement>(document, "#sticky-map iframe", {
+      signal: this.signal,
+    });
   }
 
   private async getMapWindow() {
     const mapElement = await this.getMapElement();
-    const mapWindow = await waitForProperty(mapElement, "contentWindow");
-    await waitForProperty(mapWindow!, "mapData");
+    const mapWindow = await waitForProperty(
+      mapElement,
+      "contentWindow",
+      10000,
+      this.signal
+    );
+    await waitForProperty(mapWindow!, "mapData", 10000, this.signal);
     return mapWindow;
   }
 
@@ -69,7 +88,7 @@ export class GuidePage extends Page {
 
   private async getUserId() {
     if (this.isTarkovQuest17Page) {
-      await waitForProperty(window, "config");
+      await waitForProperty(window, "config", 10000, this.signal);
       return window.user?.id;
     }
 
@@ -123,58 +142,59 @@ export class GuidePage extends Page {
     this.state.updateCounts();
   }
 
+  private async attachMapListener() {
+    const mapWindow = await this.getMapWindow();
+    this.mapWindow?.removeEventListener(
+      "locationMarked",
+      this.onLocationMarked as EventListener
+    );
+    this.mapWindow = mapWindow;
+    mapWindow?.addEventListener(
+      "locationMarked",
+      this.onLocationMarked as EventListener
+    );
+  }
+
   private async setupEventListeners() {
     if (this.isTarkovQuest17Page) {
       return;
     }
 
-    const setupLocationMarkedListener = async () => {
-      const mapWindow = await this.getMapWindow();
-      mapWindow?.addEventListener("locationMarked", (e) => {
-        const { locationId, found } = e.detail;
+    await this.attachMapListener();
 
-        this.state.markLocationFound(locationId, found);
-      });
-    };
-
-    await setupLocationMarkedListener();
-
-    const mapElement = await this.getMapElement();
-    mapElement.addEventListener("load", async () => {
-      await setupLocationMarkedListener();
-    });
+    this.mapElement = await this.getMapElement();
+    this.mapElement.addEventListener("load", this.onMapLoad);
   }
 
   public async start() {
+    this.assertActive();
     const userId = await this.getUserId();
+    this.assertActive();
 
     await this.setupUser(userId);
+    this.assertActive();
 
     if (userId === undefined) {
-      if (this.isTarkovQuest17Page) {
-        await activateBlockedMapgenieScript("TarkovQuestToolWidget");
-      }
       return;
     }
 
-    // Request persistend storage
-    await this.client.storageRequestPersist();
+    try {
+      await this.client.storageRequestPersist();
+    } catch (error) {
+      logger.debug("Persistent storage request failed.", error);
+    }
+    this.assertActive();
 
     // Login client from guide data
-    await this.client.loginFromGuide();
+    await this.client.loginFromGuide(this.signal);
 
     // Load user data
     await this.loadUserData();
 
     this.fixCheckboxes();
 
-    // Activate blocked Mapgenie scripts
-    if (this.isTarkovQuest17Page) {
-      await activateBlockedMapgenieScript("TarkovQuestToolWidget");
-    }
-
     await this.setupEventListeners();
-    await this.client.installInterceptor();
+    await this.client.installInterceptor(this.signal);
   }
 
   public async info(): Promise<Record<string, any>> {
@@ -184,7 +204,7 @@ export class GuidePage extends Page {
       return {
         userId: userId ?? "not logged in",
         game: "Tarkov",
-        gameId: 20,
+        gameId: this.client.gameId,
       };
     }
 
@@ -197,5 +217,35 @@ export class GuidePage extends Page {
       game,
       gameId: gameId,
     };
+  }
+
+  public async dataScope() {
+    if (this.isTarkovQuest17Page) return super.dataScope();
+    const mapWindow = await this.getMapWindow();
+    return {
+      mapId: mapWindow?.mapData?.map.id ?? null,
+      locationIds: (mapWindow?.mapData?.locations ?? []).map(
+        (location) => location.id
+      ),
+    };
+  }
+
+  public stop() {
+    super.stop();
+    this.client.uninstallInterceptor();
+    this.mapWindow?.removeEventListener(
+      "locationMarked",
+      this.onLocationMarked as EventListener
+    );
+    this.mapElement?.removeEventListener("load", this.onMapLoad);
+    this.mapWindow = undefined;
+    this.mapElement = undefined;
+  }
+
+  public async reconnect() {
+    this.assertActive();
+    if (this.client.isLoggedIn) {
+      await this.client.installInterceptor(this.signal);
+    }
   }
 }

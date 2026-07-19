@@ -1,10 +1,8 @@
-import { Key } from "@/common/storage";
 import { AxiosInterceptor } from "@/common/axios";
 import { waitForProperty } from "@/common/object";
 
 import backendService from "@/services/backend.service";
 import mapgenieService from "@/services/mapgenie.service";
-import clientService from "@/services/client.service";
 
 export class Client {
   private readonly et: EventTarget = new EventTarget();
@@ -13,78 +11,52 @@ export class Client {
   public readonly mapgenie = mapgenieService.use();
 
   private interceptor?: AxiosInterceptor;
-  private _key?: Key;
+  private _gameId?: number;
 
   public get isLoggedIn(): boolean {
-    return !!this._key;
+    return this._gameId !== undefined;
   }
 
-  public get key(): Key {
-    if (!this._key) {
+  public get gameId(): number {
+    if (this._gameId === undefined) {
       throw new Error("Client is not logged in");
     }
-    return this._key;
+    return this._gameId;
   }
 
   public loginFromMap() {
-    this._key = Key.fromWindow();
-    clientService.provide(this);
+    const gameId = window.game?.id;
+    if (!gameId) throw new Error("Current game is unavailable");
+    this.loginFromGame(gameId);
   }
 
   public loginFromGame(gameId: number) {
-    this._key = Key.fromWindowGame(gameId);
-    clientService.provide(this);
+    if (!Number.isSafeInteger(gameId) || gameId <= 0) {
+      throw new Error("Invalid game ID");
+    }
+    this._gameId = gameId;
   }
 
-  public async loginFromGuide() {
+  public async loginFromGuide(signal?: AbortSignal) {
     try {
-      // Try to get the game ID from axios headers
-      const axios = await waitForProperty(window, "axios");
+      const axios = await waitForProperty(window, "axios", 10000, signal);
       const gameId = axios!.defaults.headers.common["X-Game-ID"];
 
       if (gameId) {
         this.loginFromGame(Number(gameId));
         return;
       }
-    } catch {
-      logger.warn(
-        "Could not get game ID from axios headers will fallback to URL-based client, notify the fmg authors to improve this"
-      );
-
-      // Fallback to URL-based client
-      this.loginFromUrl(window.location.href);
+    } catch (err) {
+      logger.debug("Could not read the game ID from Axios headers.", err);
     }
+    const gameId = window.game?.id;
+    if (!gameId) throw new Error("Current game is unavailable");
+    this.loginFromGame(gameId);
   }
 
-  public async loginFromUrl(url: string) {
-    const games = await this.mapgenie.fetchGames();
-
-    const { hostname, pathname } = new URL(url);
-    const [_, slug] = pathname.split("/");
-
-    const filteredGames = games.filter((g) => g.domain === hostname);
-
-    if (filteredGames.length === 0) {
-      throw new Error("No game found for URL");
-    }
-
-    if (filteredGames.length === 1) {
-      const { id } = filteredGames[0];
-      this.loginFromGame(id);
-      return;
-    }
-
-    const matchedGame = filteredGames.find((g) => g.slug === slug);
-    if (!matchedGame) {
-      throw new Error("No game found for URL");
-    }
-
-    this.loginFromGame(matchedGame.id);
-  }
-
-  public async installInterceptor() {
+  public async installInterceptor(signal?: AbortSignal) {
     if (this.interceptor) return;
-    const axios = await waitForProperty(window, "axios");
+    const axios = await waitForProperty(window, "axios", 10000, signal);
     this.interceptor = new AxiosInterceptor(axios!);
     this.registerHandlers();
   }
@@ -101,7 +73,7 @@ export class Client {
       notes,
       presets: userPresets,
       presetOrdering,
-    } = await this.backend.getData(this.key);
+    } = await this.backend.getActiveGameData(this.gameId);
 
     const demoPresets = await this.getDemoPresets();
     const presets = [...demoPresets, ...userPresets]
@@ -129,7 +101,7 @@ export class Client {
 
   public async migrate() {
     const domain = window.location.host;
-    return this.backend.migrate(domain, this.key);
+    return this.backend.migrateActiveGame(domain, this.gameId);
   }
 
   private async getDemoPresets() {
@@ -138,7 +110,7 @@ export class Client {
     // Fallback to fetching from API if not available in mapData
     if (!presets) {
       try {
-        const game = await this.mapgenie.fetchGame(this.key.gameId);
+        const game = await this.mapgenie.fetchGame(this.gameId);
         presets = game.default_presets;
       } catch (error) {
         logger.debug("Could not fetch default presets.", error);
@@ -156,27 +128,6 @@ export class Client {
   public async getActiveUserId() {
     const user = await this.backend.getActiveProfile();
     return user?.id;
-  }
-
-  public async importFromMapgenieAccount() {
-    await this.backend.importFromMapgenieAccount(this.key);
-  }
-
-  public async clearGame() {
-    await this.backend.removeData(this.key);
-  }
-
-  public async clearMap() {
-    const locations = window.mapData!.locations.map((loc) => loc.id);
-    await this.backend.deleteLocations(this.key, locations);
-  }
-
-  public async export() {
-    if (!this.isLoggedIn) {
-      throw new Error("Client is not logged in");
-    }
-    const games = await this.backend.export(this.key.userId, this.key.gameId);
-    return games;
   }
 
   public on<K extends keyof Client.EventMap>(
@@ -201,8 +152,8 @@ export class Client {
       "/api/v1/user/locations/:id",
       async (ctx) => {
         logger.debug("Intercepted location mark request", ctx);
-        await this.backend.markLocationFound(
-          this.key,
+        await this.backend.markActiveLocationFound(
+          this.gameId,
           Number(ctx.params.id),
           true
         );
@@ -222,8 +173,8 @@ export class Client {
       "/api/v1/user/locations/:id",
       async (ctx) => {
         logger.debug("Intercepted location unmark request", ctx);
-        await this.backend.markLocationFound(
-          this.key,
+        await this.backend.markActiveLocationFound(
+          this.gameId,
           Number(ctx.params.id),
           false
         );
@@ -243,7 +194,11 @@ export class Client {
       "/api/v1/user/categories",
       async (ctx) => {
         logger.debug("Intercepted category track request", ctx);
-        await this.backend.trackCategory(this.key, ctx.postData.category, true);
+        await this.backend.trackActiveCategory(
+          this.gameId,
+          ctx.postData.category,
+          true
+        );
         ctx.block();
       }
     );
@@ -252,8 +207,8 @@ export class Client {
       "/api/v1/user/categories/:id",
       async (ctx) => {
         logger.debug("Intercepted category untrack request", ctx);
-        await this.backend.trackCategory(
-          this.key,
+        await this.backend.trackActiveCategory(
+          this.gameId,
           Number(ctx.params.id),
           false
         );
@@ -265,7 +220,10 @@ export class Client {
       "/api/v1/user/notes",
       async (ctx) => {
         logger.debug("Intercepted note create request", ctx);
-        const note = await this.backend.addNote(this.key, ctx.postData);
+        const note = await this.backend.addActiveNote(
+          this.gameId,
+          ctx.postData
+        );
         ctx.block(note);
       }
     );
@@ -274,7 +232,11 @@ export class Client {
       "/api/v1/user/notes/:id",
       async (ctx) => {
         logger.debug("Intercepted note update request", ctx);
-        await this.backend.updateNote(ctx.params.id, ctx.postData);
+        await this.backend.updateActiveNote(
+          this.gameId,
+          ctx.params.id,
+          ctx.postData
+        );
         ctx.block();
       }
     );
@@ -283,7 +245,7 @@ export class Client {
       "/api/v1/user/notes/:id",
       async (ctx) => {
         logger.debug("Intercepted note delete request", ctx);
-        await this.backend.deleteNote(ctx.params.id);
+        await this.backend.deleteActiveNote(this.gameId, ctx.params.id);
         ctx.block();
       }
     );
@@ -293,8 +255,8 @@ export class Client {
       async (ctx) => {
         logger.debug("Intercepted preset create request", ctx);
         const { ordering, ...presetData } = ctx.postData;
-        const preset = await this.backend.addPreset(
-          this.key,
+        const preset = await this.backend.addActivePreset(
+          this.gameId,
           presetData,
           ordering
         );
@@ -306,7 +268,10 @@ export class Client {
       "/api/v1/user/presets/:id",
       async (ctx) => {
         logger.debug("Intercepted preset delete request", ctx);
-        await this.backend.deletePreset(Number(ctx.params.id));
+        await this.backend.deleteActivePreset(
+          this.gameId,
+          Number(ctx.params.id)
+        );
         ctx.block();
       }
     );
@@ -315,7 +280,10 @@ export class Client {
       "/api/v1/user/presets/reorder",
       async (ctx) => {
         logger.debug("Intercepted preset reorder request", ctx);
-        await this.backend.reorderPresets(this.key, ctx.postData.ordering);
+        await this.backend.reorderActivePresets(
+          this.gameId,
+          ctx.postData.ordering
+        );
         ctx.block();
       }
     );

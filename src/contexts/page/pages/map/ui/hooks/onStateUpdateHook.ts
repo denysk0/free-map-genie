@@ -7,12 +7,32 @@ export const useOnStateUpdateHook = (onUpdate: (state: MG.State) => void) => {
   };
 
   React.useEffect(() => {
-    waitForProperty(window, "store").then((store) => {
-      store!.subscribe(update);
+    let unsubscribe: (() => void) | undefined;
+    const abortController = new AbortController();
+    void waitForProperty(
+      window,
+      "store",
+      10000,
+      abortController.signal
+    )
+      .then((store) => {
+        unsubscribe = (
+          store as unknown as {
+            subscribe(callback: () => void): () => void;
+          }
+        ).subscribe(update);
+        update();
+      })
+      .catch((error) => {
+        if (!abortController.signal.aborted) {
+          logger.warn("Could not subscribe to map state.", error);
+        }
+      });
 
-      // Call onUpdate immediately with the current state
-      update();
-    });
+    return () => {
+      abortController.abort();
+      unsubscribe?.();
+    };
   }, [onUpdate]);
 };
 

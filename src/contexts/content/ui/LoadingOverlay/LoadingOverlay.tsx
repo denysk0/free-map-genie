@@ -7,6 +7,7 @@ import style from "./LoadingOverlay.module.scss";
 export namespace LoadingOverlay {
   export interface Props {
     message: string;
+    failed?: boolean;
   }
 }
 
@@ -14,6 +15,7 @@ export class LoadingOverlay extends IsolatedComponent<LoadingOverlay.Props> {
   public async css() {
     return {
       url: await BrowserUtils.getCssUrl(),
+      required: true,
     };
   }
 
@@ -31,7 +33,7 @@ export class LoadingOverlay extends IsolatedComponent<LoadingOverlay.Props> {
   }
 
   public render() {
-    const { message } = this.props;
+    const { message, failed } = this.props;
 
     if (this.isMini()) {
       return null;
@@ -45,7 +47,11 @@ export class LoadingOverlay extends IsolatedComponent<LoadingOverlay.Props> {
         <div className={style.loading} style={{ top: `${top}px` }}>
           <div className={style.loadingContent}>
             <h1>{message}</h1>
-            <Spinner className={style.spinner} />
+            {failed ? (
+              <Button onClick={() => window.location.reload()}>Retry</Button>
+            ) : (
+              <Spinner className={style.spinner} />
+            )}
           </div>
         </div>
       </>

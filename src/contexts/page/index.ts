@@ -1,4 +1,4 @@
-import "@/common/messaging/contexts/window";
+import { onPageSession } from "@/common/messaging/contexts/window";
 
 import {
   MapgenieAdBlocker,
@@ -45,24 +45,31 @@ const getPageScript = async (pageType: PageType) => {
 const checkReload = () => {
   if (FMG in window) {
     window.location.reload();
+    return true;
   } else {
     window[FMG] = true;
+    return false;
   }
 };
 
 const initializeBackendUserState = async (
-  backend: backendService.Instance
+  backend: backendService.Instance,
+  pageType: PageType
 ) => {
-  try {
-    // Set auth token in backend service
-    const auth = getAuthToken();
-    await backend.setAuthToken(auth);
-    await backend.updateUser();
-  } catch (err) {
-    logger.debug(
-      "Could not refresh MapGenie account profile; continuing with local FMG data.",
-      err
-    );
+  const auth = getAuthToken();
+  const gameId = window.game?.id;
+  await backend.setAuthToken(auth);
+
+  if (auth && gameId) {
+    try {
+      await backend.updateUser(gameId);
+    } catch (err) {
+      logger.debug("Could not refresh MapGenie account profile.", err);
+    }
+  }
+
+  if (pageType === "map" || pageType === "guide") {
+    await backend.ensureActiveProfile();
   }
 };
 
@@ -71,19 +78,33 @@ export default defineUnlistedScript(async () => {
   let failed: boolean = false;
   let pageType: PageType = "unknown";
   let pageScript: Awaited<ReturnType<typeof getPageScript>> = null;
+  let stopped = false;
+  let offSession: (() => void) | undefined;
+
+  const stopPage = async () => {
+    if (stopped) return;
+    stopped = true;
+    offSession?.();
+    offSession = undefined;
+    MapgenieAdBlocker.cancel();
+    await pageScript?.stop();
+  };
+
+  window.addEventListener("pagehide", stopPage, { once: true });
 
   try {
     const backend = backendService.use();
-
     pageType = await getPageType();
     pageScript = await getPageScript(pageType);
 
-    if (!pageScript) return;
+    if (!pageScript) {
+      return;
+    }
 
-    void initializeBackendUserState(backend);
+    await initializeBackendUserState(backend, pageType);
 
     // Reload if script was already injected
-    checkReload();
+    if (checkReload()) return;
 
     logger.log(`Initializing page ${pageType} script.`);
 
@@ -92,13 +113,35 @@ export default defineUnlistedScript(async () => {
 
     await pageScript.start();
 
+    let initialSession = true;
+    let reconnecting = Promise.resolve();
+    offSession = onPageSession(() => {
+      if (initialSession) {
+        initialSession = false;
+        return;
+      }
+      reconnecting = reconnecting
+        .then(async () => {
+          if (stopped) return;
+          await initializeBackendUserState(backend, pageType);
+          await pageScript?.reconnect();
+        })
+        .catch((error) => {
+          if (!stopped) logger.error("Page reconnect failed.", error);
+        });
+    });
+
     logger.log(`Page ${pageType} script initialized.`);
   } catch (err) {
     failed = true;
-
     logger.error(`Page ${pageType} script failed to initialize.`, err);
+    await stopPage();
   } finally {
-    await extension.unmountLoadingOverlay();
+    if (failed) {
+      extension.showFatalState("FMG could not initialize this page.");
+    } else {
+      await extension.unmountLoadingOverlay();
+    }
   }
 
   if (pageScript) {

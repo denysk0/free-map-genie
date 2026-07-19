@@ -9,4 +9,10 @@ export class UI {
     await this.totalProgress.mount();
     await this.settings.mount();
   }
+
+  public unmount() {
+    this.settings.settings.dispose();
+    this.settings.unmount();
+    this.totalProgress.unmount();
+  }
 }

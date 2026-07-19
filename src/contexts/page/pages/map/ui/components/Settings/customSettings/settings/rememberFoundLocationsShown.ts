@@ -4,20 +4,24 @@ export class RememberFoundLocationsShownSetting extends CustomSetting {
   public readonly label = "Remember Found Locations Shown";
 
   private setting!: StorageEntry<boolean>;
+  private original?: MG.MapManager["setFoundLocationsShown"];
+  private replacement?: MG.MapManager["setFoundLocationsShown"];
 
   public get enabled() {
     return this.setting.value !== null;
   }
 
   private interceptSetFoundLocationsShown() {
-    const _setFoundLocationsShown = window.mapManager!.setFoundLocationsShown;
-    window.mapManager!.setFoundLocationsShown = (shown: boolean) => {
-      _setFoundLocationsShown.call(window.mapManager, shown);
+    const manager = window.mapManager!;
+    this.original = manager.setFoundLocationsShown;
+    this.replacement = (shown: boolean) => {
+      this.original!.call(manager, shown);
 
       if (this.enabled) {
         this.setting.value = shown;
       }
     };
+    manager.setFoundLocationsShown = this.replacement;
   }
 
   public async load() {
@@ -48,5 +52,12 @@ export class RememberFoundLocationsShownSetting extends CustomSetting {
 
   protected disable(): void {
     this.setting.value = null;
+  }
+
+  protected onDispose() {
+    const manager = window.mapManager;
+    if (manager && manager.setFoundLocationsShown === this.replacement) {
+      manager.setFoundLocationsShown = this.original!;
+    }
   }
 }

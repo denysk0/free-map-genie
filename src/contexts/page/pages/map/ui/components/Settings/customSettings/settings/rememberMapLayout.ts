@@ -4,6 +4,7 @@ export class RememberMapTypeSetting extends CustomSetting {
   public readonly label = "Remember Map Type";
 
   private setting!: StorageEntry<string>;
+  private readonly eventName = "click.fmgRememberMapType";
 
   public get enabled() {
     return this.setting.value !== null;
@@ -14,7 +15,7 @@ export class RememberMapTypeSetting extends CustomSetting {
   }
 
   private interceptMapTypeChanges() {
-    $("#map-type-control div").on("click", (event) => {
+    $("#map-type-control div").on(this.eventName, (event) => {
       const title = $(event.currentTarget).attr("title");
       if (title) {
         if (this.enabled) {
@@ -63,5 +64,9 @@ export class RememberMapTypeSetting extends CustomSetting {
 
   protected disable(): void {
     this.setting.value = null;
+  }
+
+  protected onDispose() {
+    $("#map-type-control div").off(this.eventName);
   }
 }

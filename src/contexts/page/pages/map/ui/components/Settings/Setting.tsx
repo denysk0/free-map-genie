@@ -16,7 +16,7 @@ export const Setting = (props: Setting.Props) => {
   };
 
   React.useEffect(() => {
-    props.setting.onLoaded(() => {
+    return props.setting.onLoaded(() => {
       setEnabled(readEnabled());
       setLoading(false);
     });

@@ -20,4 +20,8 @@ export class CustomSettings {
   public get all(): CustomSetting[] {
     return Object.values(this);
   }
+
+  public dispose() {
+    this.all.forEach((setting) => setting.dispose());
+  }
 }

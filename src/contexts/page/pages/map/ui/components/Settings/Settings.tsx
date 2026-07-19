@@ -8,6 +8,7 @@ export class Settings extends IntegratedComponent<Setting.Props> {
   public async css() {
     return {
       url: await BrowserUtils.getCssUrl(),
+      required: true,
     };
   }
 

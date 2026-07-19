@@ -33,13 +33,14 @@ export class PropertyObserver<T extends object> {
     if (!this.observers.has(prop)) {
       if (prop in this.target) {
         cb(this.target[prop]);
-        return;
+        return () => {};
       } else {
         this.attachObserver(prop);
       }
     }
 
     this.observers.get(prop)!.add(cb);
+    return () => this.observers.get(prop)?.delete(cb);
   }
 
   private attachObserver<K extends keyof T>(prop: K) {
@@ -73,21 +74,48 @@ export class PropertyObserver<T extends object> {
 export const waitForProperty = <T extends object, K extends keyof T>(
   target: T,
   prop: K,
-  timeout = 10000
+  timeout = 10000,
+  signal?: AbortSignal
 ): Promise<T[K]> => {
   return new Promise<T[K]>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new Error("Aborted"));
+      return;
+    }
+
     let handle: number | null = null;
+    let settled = false;
+
+    const cleanup = () => {
+      if (handle !== null) window.clearTimeout(handle);
+      offObserver?.();
+      signal?.removeEventListener("abort", onAbort);
+    };
+
+    const finish = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback();
+    };
+
+    const onAbort = () =>
+      finish(() => reject(signal?.reason ?? new Error("Aborted")));
+
     if (timeout && timeout > 0) {
       handle = window.setTimeout(() => {
-        reject(new PropertyObserverTimeoutError(target, prop));
+        finish(() => reject(new PropertyObserverTimeoutError(target, prop)));
       }, timeout);
     }
 
     const observer = PropertyObserver.attach(target);
+    let offObserver: (() => void) | undefined;
 
-    observer.observe(prop, (value) => {
-      handle && window.clearTimeout(handle);
-      resolve(value);
+    offObserver = observer.observe(prop, (value) => {
+      finish(() => resolve(value));
     });
+
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
   });
 };
