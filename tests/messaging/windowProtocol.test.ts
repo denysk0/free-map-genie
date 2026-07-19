@@ -74,6 +74,17 @@ test("allows the map page API", () => {
     ),
     true
   );
+  assert.equal(
+    isAllowedWindowMessage(
+      message({
+        namespace: "LegacyMigrationService",
+        path: ["readActiveGame"],
+        args: ["mapgenie.io", 1, 0],
+      }),
+      "page"
+    ),
+    true
+  );
 });
 
 test("validates method arguments", () => {
@@ -85,6 +96,34 @@ test("validates method arguments", () => {
   assert.equal(
     isAllowedWindowMessage(message({ args: [1, -1] }), "page"),
     false
+  );
+  assert.equal(
+    isAllowedWindowMessage(
+      message({
+        path: ["migrateActiveGame"],
+        args: [
+          "mapgenie.io",
+          1,
+          {
+            domain: "mapgenie.io",
+            gameId: 1,
+            legacyUserId: 0,
+            source: "indexeddb",
+            recordCount: 1,
+            checksum: "a".repeat(64),
+            data: {
+              locations: { 1: true },
+              trackedCategoryIds: [],
+              presets: [],
+              presetOrdering: [],
+              notes: [],
+            },
+          },
+        ],
+      }),
+      "page"
+    ),
+    true
   );
 });
 

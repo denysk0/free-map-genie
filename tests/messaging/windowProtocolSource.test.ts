@@ -11,3 +11,9 @@ test("window protocol allows health snapshots through the validated page provide
   assert.match(windowProtocol, /getHealthSnapshot: noArgs/);
   assert.match(windowProtocol, /"getHealthSnapshot"/);
 });
+
+test("window protocol allows the legacy migration reader and import payload", () => {
+  assert.match(windowProtocol, /LegacyMigrationService/);
+  assert.match(windowProtocol, /readActiveGame/);
+  assert.match(windowProtocol, /isLegacyMigrationPayload/);
+});
