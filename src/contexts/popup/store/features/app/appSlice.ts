@@ -1,4 +1,11 @@
 import { createSlice } from "@reduxjs/toolkit";
+import { createAsyncFailure, type AsyncFailure } from "@/common/errors/async";
+import {
+  createEmptyHealthSnapshot,
+  mergeHealthSnapshots,
+  type HealthSnapshot,
+  type HealthState,
+} from "@/common/diagnostics";
 import { compareVersions, displayVersion } from "@/common/version";
 import { createAppAsyncThunk } from "../../typed";
 import { toastr } from "react-redux-toastr";
@@ -11,7 +18,8 @@ export interface AppState {
   needsUpdate: boolean;
   author: string;
   homepage: string;
-  connected: boolean;
+  health: HealthSnapshot;
+  healthError: string | null;
   loading: boolean;
   enabled: boolean;
   enablePending: boolean;
@@ -28,7 +36,8 @@ const initialState: AppState = {
   needsUpdate: false,
   author: import.meta.env.PKG_AUTHOR,
   homepage: import.meta.env.PKG_HOMEPAGE,
-  connected: false,
+  health: createEmptyHealthSnapshot(),
+  healthError: null,
   loading: true,
   enabled: true,
   enablePending: false,
@@ -101,14 +110,64 @@ export const reloadActiveTabAsync = createAppAsyncThunk<void>(
   }
 );
 
+export const fetchHealthAsync = createAppAsyncThunk<
+  HealthSnapshot,
+  void,
+  { rejectValue: AsyncFailure }
+>("app/fetchHealth", async (_, { extra: { services }, rejectWithValue }) => {
+  const backgroundPortAt = Date.now();
+  const backgroundPort = createEmptyHealthSnapshot();
+  backgroundPort.components.backgroundPort = {
+    state: "healthy",
+    detail: "Background runtime port is available",
+    updatedAt: backgroundPortAt,
+  };
+
+  try {
+    const [pageHealth, backendHealth] = await Promise.all([
+      services.page.getHealthSnapshot(),
+      services.backend.getHealthSnapshot(),
+    ]);
+    return mergeHealthSnapshots(backgroundPort, pageHealth, backendHealth);
+  } catch (e) {
+    toastr.error("Error", "Failed to update extension status");
+    logger.error("Failed to update extension status", e);
+    backgroundPort.components.backgroundPort = {
+      state: "offline",
+      detail: "Background runtime port is unavailable",
+      updatedAt: Date.now(),
+    };
+    backgroundPort.overall = "offline";
+    backgroundPort.updatedAt = Date.now();
+    return rejectWithValue(
+      createAsyncFailure(e, "Extension status is unavailable")
+    );
+  }
+});
+
+const getHealthLabel = (state: HealthState) => {
+  switch (state) {
+    case "healthy":
+      return "Healthy";
+    case "initializing":
+      return "Initializing";
+    case "degraded":
+      return "Degraded";
+    case "offline":
+      return "Offline";
+    case "failed":
+      return "Failed";
+    default:
+      return "Unavailable";
+  }
+};
+
 export const updateConnectedStatusAsync = createAppAsyncThunk(
   "app/fetchConnectedStatus",
-  async (_, { extra: { services } }) => {
+  async (_, { dispatch }) => {
     try {
-      await services.page.ping();
+      await dispatch(fetchHealthAsync()).unwrap();
     } catch (e) {
-      toastr.error("Error", "Failed to update connected status");
-      logger.error("Failed to update connected status", e);
       throw e;
     }
   }
@@ -160,11 +219,22 @@ export const appSlice = createSlice({
         state.latest = action.payload;
         state.needsUpdate = compareVersions(state.latest, state.version) > 0;
       })
-      .addCase(updateConnectedStatusAsync.pending, (state, action) => {
-        state.connected = false;
+      .addCase(fetchHealthAsync.pending, (state) => {
+        state.healthError = null;
       })
-      .addCase(updateConnectedStatusAsync.fulfilled, (state, action) => {
-        state.connected = true;
+      .addCase(fetchHealthAsync.fulfilled, (state, action) => {
+        state.health = action.payload;
+      })
+      .addCase(fetchHealthAsync.rejected, (state, action) => {
+        state.health = createEmptyHealthSnapshot();
+        state.health.components.backgroundPort = {
+          state: "offline",
+          detail: action.payload?.message ?? "Background runtime port is unavailable",
+          updatedAt: Date.now(),
+        };
+        state.health.overall = "offline";
+        state.health.updatedAt = Date.now();
+        state.healthError = action.payload?.message ?? "Extension status is unavailable";
       })
       .addCase(injectIconFontAsync.fulfilled, (state) => {
         state.loading = false;
@@ -180,7 +250,10 @@ export const appSlice = createSlice({
     selectAppNeedsUpdate: (state) => state.needsUpdate,
     selectAppAuthor: (state) => state.author,
     selectAppHomepage: (state) => state.homepage,
-    selectAppConnected: (state) => state.connected,
+    selectAppConnected: (state) => state.health.overall === "healthy",
+    selectAppHealth: (state) => state.health,
+    selectAppHealthLabel: (state) => getHealthLabel(state.health.overall),
+    selectAppHealthError: (state) => state.healthError,
     selectAppLoading: (state) => state.loading,
   },
 });
@@ -198,6 +271,9 @@ export const {
   selectAppAuthor,
   selectAppHomepage,
   selectAppConnected,
+  selectAppHealth,
+  selectAppHealthLabel,
+  selectAppHealthError,
   selectAppLoading,
 } = appSlice.selectors;
 

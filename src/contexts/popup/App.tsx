@@ -23,7 +23,7 @@ function App() {
 
   React.useEffect(() => {
     dispatch(injectIconFontAsync());
-  }, []);
+  }, [dispatch]);
 
   React.useLayoutEffect(() => {
     if (window.self === window.top) return;

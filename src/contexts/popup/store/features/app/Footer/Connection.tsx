@@ -1,9 +1,10 @@
 import clsx from "clsx";
 import { useAppSelector, useAppDispatch } from "@/contexts/popup/hooks";
 import {
-  selectAppConnected,
+  selectAppHealth,
+  selectAppHealthLabel,
   reloadActiveTabAsync,
-  updateConnectedStatusAsync,
+  fetchHealthAsync,
 } from "../appSlice";
 
 import { FontIcon } from "@/components/FontIcon";
@@ -11,27 +12,40 @@ import { FontIcon } from "@/components/FontIcon";
 import style from "./Connection.module.scss";
 
 export const Connection = () => {
-  const disptach = useAppDispatch();
-
-  const connected = useAppSelector(selectAppConnected);
+  const dispatch = useAppDispatch();
+  const health = useAppSelector(selectAppHealth);
+  const label = useAppSelector(selectAppHealthLabel);
 
   async function reloadActiveTab() {
-    disptach(reloadActiveTabAsync());
+    dispatch(reloadActiveTabAsync());
   }
 
   React.useEffect(() => {
-    disptach(updateConnectedStatusAsync());
-  }, []);
+    dispatch(fetchHealthAsync());
+  }, [dispatch]);
+
+  const connected = health.overall === "healthy";
+  const showReload = health.overall === "offline" || health.overall === "failed";
 
   return (
-    <span className={clsx(style.connection, { [style.connected]: connected })}>
-      {connected ? (
-        <>connected</>
-      ) : (
+    <span
+      className={clsx(
+        style.connection,
+        style[health.overall],
+        { [style.connected]: connected }
+      )}
+      title={Object.entries(health.components)
+        .filter(([, component]) => component.state !== "unavailable")
+        .map(([name, component]) => `${name}: ${component.state}`)
+        .join("\n")}
+    >
+      {showReload ? (
         <>
           <FontIcon icon="reload" size="0.8rem" onClick={reloadActiveTab} />
-          disconnected
+          {label}
         </>
+      ) : (
+        <>{label}</>
       )}
     </span>
   );

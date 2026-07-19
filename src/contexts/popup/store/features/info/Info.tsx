@@ -13,7 +13,7 @@ export const Info = ({}: Info.Props) => {
 
   React.useEffect(() => {
     dispatch(getInfoAsync());
-  }, []);
+  }, [dispatch]);
 
   return (
     <Loading loading={loading} spinnerSize={"2rem"}>
