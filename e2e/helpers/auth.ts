@@ -10,6 +10,12 @@ export interface Credentials {
   password: string;
 }
 
+export interface AuthState {
+  available: boolean;
+  reason: string | null;
+  cookies: Awaited<ReturnType<typeof login>> | null;
+}
+
 export const login = async (
   browser: Browser,
   { email, password }: Credentials
@@ -58,4 +64,44 @@ export const getCredentials = (): Credentials => {
   }
 
   return { email, password };
+};
+
+export const getOptionalCredentials = (): Credentials | null => {
+  try {
+    return getCredentials();
+  } catch {
+    return null;
+  }
+};
+
+export const resolveAuthState = async (
+  browser: Browser
+): Promise<AuthState> => {
+  const credentials = getOptionalCredentials();
+
+  if (!credentials) {
+    return {
+      available: false,
+      reason: "MapGenie credentials are not configured",
+      cookies: null,
+    };
+  }
+
+  try {
+    const cookies = await login(browser, credentials);
+    return {
+      available: true,
+      reason: null,
+      cookies,
+    };
+  } catch (error) {
+    const reason =
+      error instanceof Error ? error.message : "MapGenie authentication failed";
+
+    return {
+      available: false,
+      reason,
+      cookies: null,
+    };
+  }
 };

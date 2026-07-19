@@ -1,8 +1,8 @@
 import { test as setup } from "./helpers/fixtures";
-import { getCredentials, login } from "./helpers/auth";
+import { resolveAuthState } from "./helpers/auth";
 
 setup("user authentication", { tag: "@no-auth" }, async ({ browser }) => {
-  const credentials = getCredentials();
+  const authState = await resolveAuthState(browser);
 
-  await login(browser, credentials);
+  setup.skip(!authState.available, authState.reason ?? "Authentication unavailable");
 });

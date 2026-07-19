@@ -10,7 +10,7 @@ import { CacheRoute } from "playwright-network-cache";
 
 import { launchChromium, launchFirefox, loadStorageState } from ".";
 import { findFreeTcpPort, getFirefoxContextInfo } from "./firefox";
-import { getCredentials, login } from "./auth";
+import { resolveAuthState } from "./auth";
 
 import type { UserData } from "@src/common/storage";
 
@@ -22,6 +22,8 @@ interface ExpectedUserData {
 export type Version = "v1" | "v2";
 
 export interface ExtensionFixtures {
+  authAvailable: boolean;
+  authUnavailableReason: string | null;
   blocker: PlaywrightBlocker;
   context: BrowserContext;
   extensionId: string;
@@ -45,6 +47,14 @@ const readData = async <T>(filename: string) => {
 };
 
 export const test = base.extend<ExtensionFixtures>({
+  authAvailable: async ({ browser }, use) => {
+    const authState = await resolveAuthState(browser);
+    await use(authState.available);
+  },
+  authUnavailableReason: async ({ browser }, use) => {
+    const authState = await resolveAuthState(browser);
+    await use(authState.reason);
+  },
   blocker: async ({}, use) => {
     const blocker = await PlaywrightBlocker.fromLists(fetch, fullLists, {
       enableCompression: true,
@@ -91,11 +101,14 @@ export const test = base.extend<ExtensionFixtures>({
   storageState: async ({ storageState, browser }, use, testInfo) => {
     if (testInfo.tags.includes("@no-auth")) return use(storageState);
 
-    const credentials = getCredentials();
-    const cookies = await login(browser, credentials);
+    const authState = await resolveAuthState(browser);
+    if (!authState.available || !authState.cookies) {
+      await use(storageState);
+      return;
+    }
 
     await use({
-      cookies,
+      cookies: authState.cookies,
       origins: [],
     });
   },

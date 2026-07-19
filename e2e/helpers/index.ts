@@ -20,6 +20,7 @@ export interface LaunchOptions {
   headless: boolean;
   extensionPath: string;
   firefoxDebugPort?: number | null;
+  userDataDir?: string;
 }
 
 export const wait = async (ms: number) => {
@@ -33,10 +34,14 @@ export const isExtensionUrl = (url: string) => {
 export const launchChromium = async ({
   headless,
   extensionPath,
+  userDataDir,
 }: LaunchOptions) => {
   const browserType = withExtension(chromium, extensionPath);
+  const resolvedUserDataDir =
+    userDataDir ??
+    (await fs.promises.mkdtemp(path.join(os.tmpdir(), "fmg-chromium-")));
 
-  const context = await browserType.launchPersistentContext("", {
+  const context = await browserType.launchPersistentContext(resolvedUserDataDir, {
     headless,
     channel: "chromium",
     args: [
@@ -45,13 +50,14 @@ export const launchChromium = async ({
     ],
   });
 
-  return [context, ""] as const;
+  return [context, resolvedUserDataDir] as const;
 };
 
 export const launchFirefox = async ({
   headless,
   firefoxDebugPort,
   extensionPath,
+  userDataDir,
 }: LaunchOptions) => {
   if (!firefoxDebugPort) {
     throw new Error("Firefox debugging port not initialized");
@@ -59,9 +65,10 @@ export const launchFirefox = async ({
 
   const browserType = withExtension(firefox, extensionPath);
 
-  const userDataDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "fmg-"));
+  const resolvedUserDataDir =
+    userDataDir ?? (await fs.promises.mkdtemp(path.join(os.tmpdir(), "fmg-")));
 
-  const context = await browserType.launchPersistentContext(userDataDir, {
+  const context = await browserType.launchPersistentContext(resolvedUserDataDir, {
     headless,
     args: ["--start-debugger-server", String(firefoxDebugPort)],
   });
@@ -72,7 +79,7 @@ export const launchFirefox = async ({
   );
   setFirefoxExtensionInfo(context, info);
 
-  return [context, userDataDir] as const;
+  return [context, resolvedUserDataDir] as const;
 };
 
 export const resolveStorageState = async <S extends Partial<StorageState>>(
