@@ -4,6 +4,7 @@ import type { UserData } from "../../../format";
 
 export type BackupOperation =
   | "schema-upgrade"
+  | "migration"
   | "account-import"
   | "file-import"
   | "clear-map"

@@ -9,6 +9,7 @@ import {
 } from "./frameScope";
 
 import extensionService from "@/services/extension.service";
+import legacyMigrationService from "@/services/legacyMigration.service";
 import { contentLoggerService } from "@/services/logger.service";
 
 const PAGE_STATUS_EVENT = "fmg:page-status";
@@ -69,6 +70,7 @@ export default defineContentScript({
 
     const extension = extensionService.provide();
     contentLoggerService.provide();
+    legacyMigrationService.provide();
     let overlayMounted = false;
     let statusTimeout: number | undefined;
     const onPageStatus = (event: Event) => {

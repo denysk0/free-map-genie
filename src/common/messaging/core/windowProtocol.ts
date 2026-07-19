@@ -14,6 +14,8 @@ const isInteger = (value: unknown): value is number =>
 
 const isPositiveInteger = (value: unknown) =>
   isInteger(value) && value > 0;
+const isNonNegativeInteger = (value: unknown) =>
+  isInteger(value) && value >= 0;
 
 const isBoundedString = (value: unknown, maxLength = 4096) =>
   typeof value === "string" && value.length > 0 && value.length <= maxLength;
@@ -61,6 +63,54 @@ const isNumberArray = (value: unknown) =>
   value.length <= 100_000 &&
   value.every(isInteger);
 
+const isChecklist = (value: unknown) =>
+  isRecord(value) &&
+  Object.entries(value).every(
+    ([key, entry]) => isBoundedString(key, 32) && typeof entry === "boolean"
+  );
+
+const isLegacyPreset = (value: unknown) =>
+  isRecord(value) &&
+  isInteger(value.id) &&
+  isBoundedString(value.title) &&
+  isNumberArray(value.categories);
+
+const isLegacyNote = (value: unknown) =>
+  isRecord(value) &&
+  isBoundedString(value.id, 128) &&
+  isBoundedString(value.title, 8192) &&
+  typeof value.description === "string" &&
+  (value.color === null || isBoundedString(value.color, 128)) &&
+  typeof value.latitude === "number" &&
+  Number.isFinite(value.latitude) &&
+  typeof value.longitude === "number" &&
+  Number.isFinite(value.longitude) &&
+  (value.category === null || isInteger(value.category)) &&
+  isNonNegativeInteger(value.user_id) &&
+  isPositiveInteger(value.map_id) &&
+  isBoundedString(value.created_at, 128);
+
+const isLegacyMigrationPayload = (value: unknown) =>
+  isRecord(value) &&
+  isBoundedString(value.domain, 253) &&
+  isPositiveInteger(value.gameId) &&
+  isNonNegativeInteger(value.legacyUserId) &&
+  ["indexeddb", "localStorage-v2", "localStorage-v1"].includes(
+    String(value.source)
+  ) &&
+  isNonNegativeInteger(value.recordCount) &&
+  isBoundedString(value.checksum, 64) &&
+  String(value.checksum).length === 64 &&
+  isRecord(value.data) &&
+  isChecklist(value.data.locations) &&
+  Array.isArray(value.data.trackedCategoryIds) &&
+  value.data.trackedCategoryIds.every(isPositiveInteger) &&
+  Array.isArray(value.data.presets) &&
+  value.data.presets.every(isLegacyPreset) &&
+  isNumberArray(value.data.presetOrdering) &&
+  Array.isArray(value.data.notes) &&
+  value.data.notes.every(isLegacyNote);
+
 const oneId: ArgsValidator = (args) => args.length === 1 && isId(args[0]);
 const oneString: ArgsValidator = (args) =>
   args.length === 1 && isBoundedString(args[0]);
@@ -97,9 +147,10 @@ const pageUserArgs: Record<string, Record<string, ArgsValidator>> = {
       isPositiveInteger(args[1]) &&
       typeof args[2] === "boolean",
     migrateActiveGame: (args) =>
-      args.length === 2 &&
+      args.length === 3 &&
       isBoundedString(args[0], 253) &&
-      isPositiveInteger(args[1]),
+      isPositiveInteger(args[1]) &&
+      (args[2] === null || isLegacyMigrationPayload(args[2])),
     reorderActivePresets: (args) =>
       args.length === 2 &&
       isPositiveInteger(args[0]) &&
@@ -119,6 +170,13 @@ const pageUserArgs: Record<string, Record<string, ArgsValidator>> = {
       isBoundedString(args[1], 128) &&
       isSafeValue(args[2]),
     updateUser: onePositiveInteger,
+  },
+  LegacyMigrationService: {
+    readActiveGame: (args) =>
+      args.length === 3 &&
+      isBoundedString(args[0], 253) &&
+      isPositiveInteger(args[1]) &&
+      isNonNegativeInteger(args[2]),
   },
   ExtensionService: {
     getURL: oneString,
@@ -166,6 +224,7 @@ const pageUsers: Record<string, ReadonlySet<string>> = {
     "updateActiveNote",
     "updateUser",
   ]),
+  LegacyMigrationService: new Set(["readActiveGame"]),
   ExtensionService: new Set(["getURL", "unmountLoadingOverlay"]),
   MapgenieService: new Set([
     "fetchGame",

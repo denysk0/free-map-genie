@@ -18,6 +18,7 @@ import {
   countUserDataRecords,
   type UserData,
 } from "@/common/storage";
+import type { LegacyMigrationSnapshot } from "@/common/storage/migration";
 import { validatePresetOrdering } from "@/common/storage/ownership";
 import type { Bookmark } from "@/common/bookmark";
 import type { BackupOperation } from "@/common/storage/databases/dexie/repositories";
@@ -28,8 +29,8 @@ interface ScopedProfileSummary {
 }
 
 class BackendService {
-  private readonly migrator = new Migrator();
   private readonly database = new DexieDatabase();
+  private readonly migrator = new Migrator(this.database);
   private readonly health = new HealthRegistry();
   private readonly issues = new DiagnosticRingBuffer();
   private readonly authReady = restoreAuthToken().then(() => undefined);
@@ -287,8 +288,8 @@ class BackendService {
     };
   }
 
-  public async migrate(domain: string, key: Key) {
-    await this.migrator.migrate(domain, key);
+  public async migrate(domain: string, key: Key, snapshot: LegacyMigrationSnapshot | null) {
+    await this.migrator.migrate(domain, key, snapshot);
   }
 
   public async updateUser(gameId: number) {
@@ -324,8 +325,12 @@ class BackendService {
     return this.importFromMapgenieAccount(await this.getActiveKey(gameId));
   }
 
-  public async migrateActiveGame(domain: string, gameId: number) {
-    await this.migrate(domain, await this.getActiveKey(gameId));
+  public async migrateActiveGame(
+    domain: string,
+    gameId: number,
+    snapshot: LegacyMigrationSnapshot | null
+  ) {
+    await this.migrate(domain, await this.getActiveKey(gameId), snapshot);
   }
 
   public async import(games: Record<number, UserData>) {
