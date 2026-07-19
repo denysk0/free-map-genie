@@ -6,7 +6,7 @@ import { author, version, homepage } from "./package.json";
 // See https://wxt.dev/api/config.html
 export default defineConfig({
   browser: "safari",
-  targetBrowsers: ["safari", "firefox"],
+  targetBrowsers: ["safari", "firefox", "chrome"],
   zip: {
     excludeSources: ["PLAN.md", "**/*.xpi", "**/*.tsbuildinfo"],
   },
