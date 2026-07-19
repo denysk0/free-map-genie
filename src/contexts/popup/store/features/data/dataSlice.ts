@@ -4,13 +4,22 @@ import { createAppAsyncThunk } from "../../typed";
 import { toastr } from "react-redux-toastr";
 
 import type { PageType } from "@/common/mapgenie";
+import type { PreparedExport } from "./ExportAction";
 
 const saveHelper = new SaveHelper();
+
+const actionError = (error: unknown, fallback: string) => {
+  if (!(error instanceof Error)) return fallback;
+  const marker = "StorageOperationError: ";
+  const offset = error.message.lastIndexOf(marker);
+  return offset === -1 ? fallback : error.message.slice(offset + marker.length);
+};
 
 export interface DataState {
   busy: boolean;
   mapgenieLoggedIn: boolean;
   hasActiveProfile: boolean;
+  backupCount: number;
   pageType: PageType;
 }
 
@@ -18,12 +27,14 @@ const initialState: DataState = {
   busy: false,
   mapgenieLoggedIn: false,
   hasActiveProfile: false,
+  backupCount: 0,
   pageType: "unknown",
 };
 
 export interface DataStatus {
   mapgenieLoggedIn: boolean;
   hasActiveProfile: boolean;
+  backupCount: number;
 }
 
 export const fetchDataStatusAsync = createAppAsyncThunk<DataStatus, void>(
@@ -31,6 +42,7 @@ export const fetchDataStatusAsync = createAppAsyncThunk<DataStatus, void>(
   async (_, { extra: { services } }) => {
     let mapgenieLoggedIn = false;
     let hasActiveProfile = false;
+    let backupCount = 0;
 
     try {
       mapgenieLoggedIn = await services.backend.isLoggedIn();
@@ -40,12 +52,15 @@ export const fetchDataStatusAsync = createAppAsyncThunk<DataStatus, void>(
 
     try {
       hasActiveProfile = (await services.backend.getActiveProfile()) !== null;
+      if (hasActiveProfile) {
+        backupCount = (await services.backend.getActiveBackups()).length;
+      }
     } catch (e) {
       toastr.error("Error", "Failed to fetch FMG profile status");
       logger.error("Failed to fetch FMG profile status", e);
     }
 
-    return { mapgenieLoggedIn, hasActiveProfile };
+    return { mapgenieLoggedIn, hasActiveProfile, backupCount };
   }
 );
 
@@ -78,11 +93,15 @@ export const importFromMapgenieAccountAsync = createAppAsyncThunk<void, void>(
   "data/importFromMapgenieAccount",
   async (_, { extra: { services } }) => {
     try {
-      await services.client.importFromMapgenieAccount();
+      const { gameId } = await services.page.getDataScope();
+      await services.backend.importActiveGameFromMapgenieAccount(gameId);
       await services.background.reloadActiveTab();
       toastr.success("Success", "Imported data from Mapgenie account");
     } catch (e) {
-      toastr.error("Error", "Failed to import from Mapgenie account");
+      toastr.error(
+        "Error",
+        actionError(e, "Failed to import from Mapgenie account")
+      );
       logger.error("Failed to import from Mapgenie account", e);
     }
   }
@@ -92,11 +111,12 @@ export const clearMapDataAsync = createAppAsyncThunk<void, void>(
   "data/clearMapData",
   async (_, { extra: { services } }) => {
     try {
-      await services.client.clearMap();
+      const { gameId, locationIds } = await services.page.getDataScope();
+      await services.backend.deleteActiveMapLocations(gameId, locationIds);
       await services.background.reloadActiveTab();
       toastr.success("Success", "Map data cleared");
     } catch (e) {
-      toastr.error("Error", "Failed to clear map data");
+      toastr.error("Error", actionError(e, "Failed to clear map data"));
       logger.error("Failed to clear map data", e);
     }
   }
@@ -106,43 +126,54 @@ export const clearGameDataAsync = createAppAsyncThunk<void, void>(
   "data/clearGameData",
   async (_, { extra: { services } }) => {
     try {
-      await services.client.clearGame();
+      const { gameId } = await services.page.getDataScope();
+      await services.backend.removeActiveGame(gameId);
       await services.background.reloadActiveTab();
       toastr.success("Success", "Game data cleared");
     } catch (e) {
-      toastr.error("Error", "Failed to clear game data");
+      toastr.error("Error", actionError(e, "Failed to clear game data"));
       logger.error("Failed to clear game data", e);
     }
   }
 );
 
-export const exportUserDataAsync = createAppAsyncThunk<void, void>(
-  "data/exportUserData",
+export const restoreLatestBackupAsync = createAppAsyncThunk<void, void>(
+  "data/restoreLatestBackup",
   async (_, { extra: { services } }) => {
     try {
-      const { userId, games } = await services.backend.exportActiveUser();
-      const file = saveHelper.write(userId, games);
-      saveHelper.download(file);
-      toastr.success("Success", "User data exported");
+      const backups = await services.backend.getActiveBackups();
+      const backup = backups[0];
+      if (!backup) throw new Error("No backup available");
+      await services.backend.restoreActiveBackup(backup.id);
+      await services.background.reloadActiveTab();
+      toastr.success("Success", "Latest backup restored");
     } catch (e) {
-      toastr.error("Error", "Failed to export user data");
-      logger.error("Failed to export user data", e);
+      toastr.error(
+        "Error",
+        actionError(e, "Failed to restore latest backup")
+      );
+      logger.error("Failed to restore latest backup", e);
+      throw e;
     }
   }
 );
 
-export const exportGameDataAsync = createAppAsyncThunk<void, void>(
+export const exportUserDataAsync = createAppAsyncThunk<PreparedExport, void>(
+  "data/exportUserData",
+  async (_, { extra: { services } }) => {
+    const { userId, games } = await services.backend.exportActiveUser();
+    const file = saveHelper.write(userId, games);
+    return { filename: file.filename, content: file.content };
+  }
+);
+
+export const exportGameDataAsync = createAppAsyncThunk<PreparedExport, void>(
   "data/exportGameData",
   async (_, { extra: { services } }) => {
-    try {
-      const { userId, games } = await services.client.export();
-      const file = saveHelper.write(userId, games);
-      saveHelper.download(file);
-      toastr.success("Success", "Game data exported");
-    } catch (e) {
-      toastr.error("Error", "Failed to export game data");
-      logger.error("Failed to export game data", e);
-    }
+    const { gameId } = await services.page.getDataScope();
+    const { userId, games } = await services.backend.exportActiveUser(gameId);
+    const file = saveHelper.write(userId, games);
+    return { filename: file.filename, content: file.content };
   }
 );
 
@@ -155,6 +186,7 @@ export const infoSlice = createSlice({
       .addCase(fetchDataStatusAsync.fulfilled, (state, action) => {
         state.mapgenieLoggedIn = action.payload.mapgenieLoggedIn;
         state.hasActiveProfile = action.payload.hasActiveProfile;
+        state.backupCount = action.payload.backupCount;
       })
       .addCase(fetchPageTypeAsync.fulfilled, (state, action) => {
         state.pageType = action.payload;
@@ -165,10 +197,16 @@ export const infoSlice = createSlice({
       .addCase(importFromMapgenieAccountAsync.fulfilled, (state) => {
         state.busy = false;
       })
+      .addCase(importFromMapgenieAccountAsync.rejected, (state) => {
+        state.busy = false;
+      })
       .addCase(clearMapDataAsync.pending, (state) => {
         state.busy = true;
       })
       .addCase(clearMapDataAsync.fulfilled, (state) => {
+        state.busy = false;
+      })
+      .addCase(clearMapDataAsync.rejected, (state) => {
         state.busy = false;
       })
       .addCase(clearGameDataAsync.pending, (state) => {
@@ -176,12 +214,25 @@ export const infoSlice = createSlice({
       })
       .addCase(clearGameDataAsync.fulfilled, (state) => {
         state.busy = false;
+      })
+      .addCase(clearGameDataAsync.rejected, (state) => {
+        state.busy = false;
+      })
+      .addCase(restoreLatestBackupAsync.pending, (state) => {
+        state.busy = true;
+      })
+      .addCase(restoreLatestBackupAsync.fulfilled, (state) => {
+        state.busy = false;
+      })
+      .addCase(restoreLatestBackupAsync.rejected, (state) => {
+        state.busy = false;
       });
   },
   selectors: {
     isBusy: (state) => state.busy,
     isMapgenieLoggedIn: (state) => state.mapgenieLoggedIn,
     hasActiveProfile: (state) => state.hasActiveProfile,
+    getBackupCount: (state) => state.backupCount,
     getPageType: (state) => state.pageType,
   },
 });
@@ -192,6 +243,7 @@ export const {
   isBusy,
   isMapgenieLoggedIn,
   hasActiveProfile,
+  getBackupCount,
   getPageType,
 } = infoSlice.selectors;
 

@@ -1,8 +1,14 @@
 import { useAppSelector, useAppDispatch } from "./hooks";
 import {
   fetchGamesAsync,
+  fetchRecoveryAsync,
+  restoreLatestBackupAsync,
+  runStorageDiagnosticAsync,
   injectIconFontAsync,
   selectAppLoading,
+  selectBackupCount,
+  selectDiagnostic,
+  selectAppError,
 } from "./store/features/app/appSlice";
 import {
   importSelectedSave,
@@ -17,16 +23,30 @@ function App() {
   const dispatch = useAppDispatch();
   const loading = useAppSelector(selectAppLoading);
   const save = useAppSelector(selectCurrentSave);
+  const backupCount = useAppSelector(selectBackupCount);
+  const diagnostic = useAppSelector(selectDiagnostic);
+  const appError = useAppSelector(selectAppError);
   const [sidePanelOpen, setSidePanelOpen] = React.useState(false);
 
   React.useEffect(() => {
     dispatch(injectIconFontAsync());
     dispatch(fetchGamesAsync());
-  }, []);
+    dispatch(fetchRecoveryAsync());
+  }, [dispatch]);
 
   const { state: confirmState, open: openConfirm } = useConfirm(
     (accepted) => accepted && dispatch(importSelectedSave())
   );
+
+  const restoreLatest = () => {
+    void dispatch(restoreLatestBackupAsync())
+      .unwrap()
+      .then(() => toastr.success("Success", "Latest backup restored"))
+      .catch((error) => {
+        toastr.error("Error", "Failed to restore latest backup");
+        logger.error("Failed to restore latest backup", error);
+      });
+  };
 
   return (
     <ThemeProvider theme="dark">
@@ -36,6 +56,14 @@ function App() {
       />
       <Loading loading={loading} spinnerSize="2rem" overlay>
         <div className={style.app}>
+          {appError && (
+            <div className={style.fatal} role="alert">
+              <span>{appError}</span>
+              <Button onClick={() => dispatch(injectIconFontAsync())}>
+                Retry
+              </Button>
+            </div>
+          )}
           <div className={style.panels}>
             <div
               className={clsx(
@@ -46,6 +74,13 @@ function App() {
             >
               <SidePanel />
             </div>
+            {sidePanelOpen && (
+              <button
+                className={style.backdrop}
+                aria-label="Close file list"
+                onClick={() => setSidePanelOpen(false)}
+              />
+            )}
             <Button
               className={clsx(
                 style.sidePanelToggle,
@@ -54,6 +89,7 @@ function App() {
                   : style.sidePanelToggleClosed
               )}
               type="normal"
+              aria-label={sidePanelOpen ? "Close file list" : "Open file list"}
               onClick={() => setSidePanelOpen((open) => !open)}
             >
               <FontIcon icon={sidePanelOpen ? "caret-left" : "caret-right"} />
@@ -63,6 +99,22 @@ function App() {
                 <SaveView />
               </div>
               <div className={style.bottomBar}>
+                <span className={style.status} aria-live="polite">
+                  {diagnostic ?? `${backupCount} recovery backups`}
+                </span>
+                <Button
+                  className={style.actionBtn}
+                  onClick={() => dispatch(runStorageDiagnosticAsync())}
+                >
+                  Storage check
+                </Button>
+                <Button
+                  className={style.actionBtn}
+                  disabled={backupCount === 0}
+                  onClick={restoreLatest}
+                >
+                  Restore latest
+                </Button>
                 <Button
                   className={style.iconBtn}
                   type="confirm"

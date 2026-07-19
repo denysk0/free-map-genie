@@ -8,12 +8,16 @@ import {
   clearGameDataAsync,
   exportUserDataAsync,
   exportGameDataAsync,
+  restoreLatestBackupAsync,
   isBusy,
   isMapgenieLoggedIn,
   hasActiveProfile,
+  getBackupCount,
   getPageType,
 } from "./dataSlice";
 import { DataAction } from "./DataAction";
+import { ExportAction } from "./ExportAction";
+import { getDataActionAvailability } from "@/common/ui/dataActions";
 
 import style from "./Data.module.scss";
 
@@ -22,22 +26,19 @@ export const Data = ({}: Data.Props) => {
   const busy = useAppSelector(isBusy);
   const mapgenieLoggedIn = useAppSelector(isMapgenieLoggedIn);
   const fmgProfileAvailable = useAppSelector(hasActiveProfile);
+  const backupCount = useAppSelector(getBackupCount);
   const pageType = useAppSelector(getPageType);
 
-  const isMap = pageType === "map";
-  const isGuide = pageType === "guide";
-  const hasPageClient = fmgProfileAvailable && (isGuide || isMap);
-
-  const importFromAccountEnabled = mapgenieLoggedIn && hasPageClient;
-  const exportUserEnabled = fmgProfileAvailable;
-  const exportGameEnabled = hasPageClient;
-  const clearMapEnabled = fmgProfileAvailable && isMap;
-  const clearGameEnabled = hasPageClient;
+  const availability = getDataActionAvailability({
+    pageType,
+    hasActiveProfile: fmgProfileAvailable,
+    authenticated: mapgenieLoggedIn,
+  });
 
   React.useEffect(() => {
     dispatch(fetchDataStatusAsync());
     dispatch(fetchPageTypeAsync());
-  }, []);
+  }, [dispatch]);
 
   const onOpenDataManager = () => {
     dispatch(openDataManagerAsync());
@@ -49,7 +50,6 @@ export const Data = ({}: Data.Props) => {
         <Button
           className={style.btn}
           onClick={onOpenDataManager}
-          disabled={!fmgProfileAvailable}
         >
           <FontIcon icon="open-new-tab" className={style.icon} />
           <span>Open data manager</span>
@@ -59,21 +59,26 @@ export const Data = ({}: Data.Props) => {
           text="Import from Mapgenie account"
           icon="person-import"
           action={importFromMapgenieAccountAsync}
-          disabled={!importFromAccountEnabled}
+          disabled={!availability.accountImport}
         />
-        <DataAction
-          message="Export all games for the current user?"
+        <ExportAction
           text="Export all games"
           icon="download"
           action={exportUserDataAsync}
-          disabled={!exportUserEnabled}
+          disabled={!availability.exportAll}
         />
-        <DataAction
-          message="Export data for the current game?"
+        <ExportAction
           text="Export current game"
           icon="download"
           action={exportGameDataAsync}
-          disabled={!exportGameEnabled}
+          disabled={!availability.exportGame}
+        />
+        <DataAction
+          message="Restore the latest automatic backup? Current data for its games will be backed up first."
+          text="Restore latest backup"
+          icon="upload"
+          action={restoreLatestBackupAsync}
+          disabled={!fmgProfileAvailable || backupCount === 0}
         />
         <DataAction
           message="Clear all locations for the current map? This action cannot be undone."
@@ -81,7 +86,7 @@ export const Data = ({}: Data.Props) => {
           type="cancel"
           icon="trash"
           action={clearMapDataAsync}
-          disabled={!clearMapEnabled}
+          disabled={!availability.clearMap}
         />
         <DataAction
           message="Clear all data for the current game? This action cannot be undone."
@@ -89,7 +94,7 @@ export const Data = ({}: Data.Props) => {
           type="cancel"
           icon="trash"
           action={clearGameDataAsync}
-          disabled={!clearGameEnabled}
+          disabled={!availability.clearGame}
         />
       </div>
     </Loading>

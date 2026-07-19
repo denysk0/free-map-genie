@@ -43,6 +43,12 @@
     filter: drop-shadow(0 0 5px var(--red));
     cursor: pointer;
 
+    &.pending {
+      cursor: wait;
+      opacity: 0.6;
+      pointer-events: none;
+    }
+
     &.on {
       color: var(--green);
       filter: drop-shadow(0 0 5px var(--green));

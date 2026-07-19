@@ -15,10 +15,15 @@ export const DataAction = ({
   icon,
 }: DataAction.Props) => {
   const dispatch = useAppDispatch();
+  const submitted = React.useRef(false);
 
-  const { state, open } = useConfirm(
-    (accepted) => accepted && dispatch(action())
-  );
+  const { state, open } = useConfirm((accepted) => {
+    if (!accepted || submitted.current) return;
+    submitted.current = true;
+    void dispatch(action()).finally(() => {
+      submitted.current = false;
+    });
+  });
 
   return (
     <>

@@ -14,6 +14,7 @@ export interface AppState {
   connected: boolean;
   loading: boolean;
   enabled: boolean;
+  enablePending: boolean;
 }
 
 const initialState: AppState = {
@@ -30,6 +31,7 @@ const initialState: AppState = {
   connected: false,
   loading: true,
   enabled: true,
+  enablePending: false,
 };
 
 export const fetchIsAppEnabledAsync = createAppAsyncThunk<boolean>(
@@ -45,14 +47,16 @@ export const fetchIsAppEnabledAsync = createAppAsyncThunk<boolean>(
   }
 );
 
-export const setIsAppEnabledAsync = createAppAsyncThunk<void, boolean>(
+export const setIsAppEnabledAsync = createAppAsyncThunk<boolean, boolean>(
   "app/setIsAppEnabled",
   async (enabled, { extra: { services } }) => {
     try {
       await services.background.setExtensionEnabled(enabled);
+      return enabled;
     } catch (e) {
       toastr.error("Error", "Failed to set extension enabled status");
       logger.error("Failed to set is extension enabled status", e);
+      throw e;
     }
   }
 );
@@ -142,8 +146,15 @@ export const appSlice = createSlice({
       .addCase(fetchIsAppEnabledAsync.fulfilled, (state, action) => {
         state.enabled = action.payload;
       })
+      .addCase(setIsAppEnabledAsync.pending, (state) => {
+        state.enablePending = true;
+      })
       .addCase(setIsAppEnabledAsync.fulfilled, (state, action) => {
-        state.enabled = !state.enabled;
+        state.enabled = action.payload;
+        state.enablePending = false;
+      })
+      .addCase(setIsAppEnabledAsync.rejected, (state) => {
+        state.enablePending = false;
       })
       .addCase(fetchLatestVersionAsync.fulfilled, (state, action) => {
         state.latest = action.payload;
@@ -161,6 +172,7 @@ export const appSlice = createSlice({
   },
   selectors: {
     selectAppEnabled: (state) => state.enabled,
+    selectAppEnablePending: (state) => state.enablePending,
     selectAppVersion: (state) => state.version,
     selectAppLatestVersion: (state) => state.latest,
     selectAppDisplayVersion: (state) => state.displayVersion,
@@ -177,6 +189,7 @@ export const {} = appSlice.actions;
 
 export const {
   selectAppEnabled,
+  selectAppEnablePending,
   selectAppVersion,
   selectAppLatestVersion,
   selectAppDisplayVersion,

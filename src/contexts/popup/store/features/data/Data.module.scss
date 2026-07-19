@@ -50,6 +50,13 @@
     width: 100%;
     display: flex;
     gap: 10px;
+    min-height: 44px;
+    align-items: center;
+    text-align: left;
+
+    span {
+      overflow-wrap: anywhere;
+    }
 
     .icon {
       font-size: 1rem;

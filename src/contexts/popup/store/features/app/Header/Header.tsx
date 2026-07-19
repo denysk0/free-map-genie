@@ -1,6 +1,7 @@
 import { useAppSelector, useAppDispatch } from "@/contexts/popup/hooks";
 import {
   selectAppEnabled,
+  selectAppEnablePending,
   fetchIsAppEnabledAsync,
   setIsAppEnabledAsync,
   closeWindowAsync,
@@ -13,10 +14,11 @@ import style from "./Header.module.scss";
 export const Header = () => {
   const dispatch = useAppDispatch();
   const enabled = useAppSelector(selectAppEnabled);
+  const enablePending = useAppSelector(selectAppEnablePending);
 
   React.useEffect(() => {
     dispatch(fetchIsAppEnabledAsync());
-  });
+  }, [dispatch]);
 
   const reload = () => {
     browser.runtime.reload();
@@ -37,6 +39,7 @@ export const Header = () => {
   };
 
   const toggle = () => {
+    if (enablePending) return;
     dispatch(setIsAppEnabledAsync(!enabled));
   };
 
@@ -44,11 +47,14 @@ export const Header = () => {
     <div className={style.header}>
       <div className={style.left}>
         <FontIcon
-          className={clsx(style.power, { [style.on]: enabled })}
+          className={clsx(style.power, {
+            [style.on]: enabled,
+            [style.pending]: enablePending,
+          })}
           size="1.2rem"
           icon="power"
           onClick={toggle}
-          title="turn the extension on/off"
+          title="turn the extension on/off and reload the tab"
         />
         <FontIcon
           className={style.btn}

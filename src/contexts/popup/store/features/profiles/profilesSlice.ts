@@ -30,7 +30,7 @@ export const getProfilesAsync = createAppAsyncThunk<ProfileInfo[], void>(
 );
 
 export const addGuestProfileAsync = createAppAsyncThunk<
-  ProfileInfo | undefined,
+  ProfileInfo,
   void
 >("profiles/addGuestProfile", async (_, { extra: { services } }) => {
   try {
@@ -38,20 +38,22 @@ export const addGuestProfileAsync = createAppAsyncThunk<
   } catch (e) {
     toastr.error("Error", "Failed to add guest profile");
     logger.error("Failed to add guest profile", e);
-    return undefined;
+    throw e;
   }
 });
 
 export const deleteGuestProfileAsync = createAppAsyncThunk<
-  ProfileInfo[] | undefined,
-  void
->("profiles/deleteGuestProfile", async (_, { extra: { services } }) => {
+  ProfileInfo[],
+  number
+>("profiles/deleteGuestProfile", async (id, { extra: { services } }) => {
   try {
-    return await services.backend.deleteGuestProfile();
+    const profiles = await services.backend.deleteGuestProfile(id);
+    await services.background.reloadMapgenieTabs();
+    return profiles;
   } catch (e) {
     toastr.error("Error", "Failed to delete guest profile");
     logger.error("Failed to delete guest profile", e);
-    return undefined;
+    throw e;
   }
 });
 
@@ -60,12 +62,12 @@ export const activateProfileAsync = createAppAsyncThunk<number, number>(
   async (profileId, { extra: { services } }) => {
     try {
       await services.backend.setActiveProfile(profileId);
-      await services.background.reloadActiveTab();
+      await services.background.reloadMapgenieTabs();
       return profileId;
     } catch (e) {
       toastr.error("Error", "Failed to activate profile");
       logger.error("Failed to activate profile", e);
-      return profileId;
+      throw e;
     }
   }
 );
@@ -84,23 +86,42 @@ export const profilesSlice = createSlice({
         state.loading = false;
       })
       .addCase(addGuestProfileAsync.fulfilled, (state, action) => {
-        if (action.payload === undefined) {
-          return;
-        }
         state.list.push(action.payload);
+        state.loading = false;
       })
       .addCase(deleteGuestProfileAsync.fulfilled, (state, action) => {
-        if (action.payload === undefined) {
-          return;
-        }
         state.list = action.payload;
+        state.loading = false;
       })
       .addCase(activateProfileAsync.fulfilled, (state, action) => {
         state.list = state.list.map((profile) => ({
           ...profile,
           active: profile.id === action.payload,
         }));
-      });
+        state.loading = false;
+      })
+      .addMatcher(
+        (action) =>
+          [
+            addGuestProfileAsync.pending.type,
+            deleteGuestProfileAsync.pending.type,
+            activateProfileAsync.pending.type,
+          ].includes(action.type),
+        (state) => {
+          state.loading = true;
+        }
+      )
+      .addMatcher(
+        (action) =>
+          [
+            addGuestProfileAsync.rejected.type,
+            deleteGuestProfileAsync.rejected.type,
+            activateProfileAsync.rejected.type,
+          ].includes(action.type),
+        (state) => {
+          state.loading = false;
+        }
+      );
   },
   selectors: {
     selectProfiles: (state) => state.list,

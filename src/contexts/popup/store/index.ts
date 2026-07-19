@@ -3,7 +3,6 @@ import { configureStore } from "@reduxjs/toolkit";
 import pageService from "@/services/page.service";
 import backendService from "@/services/backend.service";
 import backgroundService from "@/services/background.service";
-import clientService from "@/services/client.service";
 import extensionService from "@/services/extension.service";
 
 import appReducer from "./features/app/appSlice";
@@ -31,7 +30,6 @@ export const store = configureStore({
             page: pageService.use(),
             backend: backendService.use(),
             background: backgroundService.use(),
-            client: clientService.use(),
             extension: extensionService.use(),
           },
         },

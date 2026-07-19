@@ -68,6 +68,7 @@ export const importSelectedSave = createAppAsyncThunk(
     } catch (error) {
       toastr.error("Error", "Failed to import selected save.");
       logger.error("Failed to import selected save", error);
+      throw error;
     }
   }
 );
@@ -137,6 +138,9 @@ export const savesSlice = createSlice({
         state.busy = true;
       })
       .addCase(importSelectedSave.fulfilled, (state) => {
+        state.busy = false;
+      })
+      .addCase(importSelectedSave.rejected, (state) => {
         state.busy = false;
       });
   },

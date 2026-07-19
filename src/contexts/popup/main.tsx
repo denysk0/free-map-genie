@@ -9,6 +9,7 @@ import ReduxToastr from "react-redux-toastr";
 
 import "react-redux-toastr/lib/css/react-redux-toastr.min.css";
 import "./style.css";
+import { ErrorBoundary } from "@/components/ErrorBoundary/ErrorBoundary";
 
 if (import.meta.env.FIREFOX) {
   // fix firefox: https://github.com/clauderic/dnd-kit/issues/1043
@@ -41,7 +42,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       newestOnTop={false}
     />
     <React.StrictMode>
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
     </React.StrictMode>
   </Provider>
 );

@@ -1,12 +1,29 @@
 .app {
   background: var(--background-darker);
-  padding: 5px;
+  min-width: 0;
+  min-height: 100dvh;
+  padding: max(5px, env(safe-area-inset-top))
+    max(5px, env(safe-area-inset-right))
+    max(5px, env(safe-area-inset-bottom))
+    max(5px, env(safe-area-inset-left));
+
+  .fatal {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    margin-bottom: 5px;
+    color: white;
+    background: #7d1d1d;
+    border-radius: 6px;
+  }
 
   .panels {
     display: flex;
     color: var(--color);
     gap: 5px;
-    height: calc(100vh - 10px);
+    height: calc(100dvh - 10px);
     position: relative;
 
     .panel {
@@ -43,6 +60,8 @@
       align-items: center;
       justify-content: flex-end;
       padding: 5px;
+      gap: 8px;
+      min-width: 0;
     }
 
     .icon-btn {
@@ -50,6 +69,18 @@
       display: flex;
       gap: 10px;
       align-items: center;
+      justify-content: center;
+      min-height: 44px;
+    }
+
+    .action-btn {
+      min-width: 130px;
+      min-height: 44px;
+    }
+
+    .status {
+      margin-right: auto;
+      overflow-wrap: anywhere;
     }
   }
 
@@ -86,6 +117,15 @@
       border-right: 1px solid var(--background-darker);
     }
 
+    .backdrop {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      border: 0;
+      background: rgba(0, 0, 0, 0.45);
+    }
+
     .side-panel-collapsed {
       transform: translateX(-110%);
     }
@@ -99,6 +139,8 @@
       z-index: 4;
       width: 36px;
       height: 36px;
+      min-width: 44px;
+      min-height: 44px;
       border-radius: 18px;
       padding: 0;
     }
@@ -120,6 +162,7 @@
         padding: 8px;
         justify-content: space-between;
         gap: 8px;
+        flex-wrap: wrap;
       }
 
       .icon-btn {
@@ -127,6 +170,33 @@
         justify-content: center;
         flex: 1;
       }
+
+      .action-btn {
+        flex: 1 1 130px;
+      }
+
+      .status {
+        flex: 1 0 100%;
+      }
+    }
+  }
+}
+
+@media (max-width: 520px) {
+  .app {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+
+    .panels .panel {
+      border-radius: 0;
+    }
+
+    .side-panel-container {
+      width: calc(100vw - 44px);
+    }
+
+    .side-panel-toggle-open {
+      left: calc(100vw - 66px);
     }
   }
 }
