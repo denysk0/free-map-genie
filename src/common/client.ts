@@ -103,6 +103,10 @@ export class Client {
     return this.backend.storageRequestPersist();
   }
 
+  public async openStorage() {
+    await this.backend.openStorage();
+  }
+
   public async migrate() {
     const domain = window.location.host;
     return this.backend.migrateActiveGame(domain, this.gameId);

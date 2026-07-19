@@ -45,6 +45,24 @@ export class GuidePage extends Page {
     state.foundLocations = data.locations;
   }
 
+  private validateMapData(mapWindow: Window | null | undefined) {
+    const mapId = mapWindow?.mapData?.map.id ?? null;
+    if (mapId !== null && (!Number.isSafeInteger(mapId) || mapId <= 0)) {
+      throw new Error("Guide map is unavailable");
+    }
+
+    const locationIds = (mapWindow?.mapData?.locations ?? []).map(
+      (location) => location.id
+    );
+    if (
+      !locationIds.every(
+        (locationId) => Number.isSafeInteger(locationId) && locationId > 0
+      )
+    ) {
+      throw new Error("Guide map contains invalid locations");
+    }
+  }
+
   private async getMapElement() {
     return waitForElement<HTMLIFrameElement>(document, "#sticky-map iframe", {
       signal: this.signal,
@@ -178,6 +196,9 @@ export class GuidePage extends Page {
       return;
     }
 
+    await this.client.openStorage();
+    this.assertActive();
+
     try {
       await this.client.storageRequestPersist();
     } catch (error) {
@@ -187,6 +208,10 @@ export class GuidePage extends Page {
 
     // Login client from guide data
     await this.client.loginFromGuide(this.signal);
+
+    if (!this.isTarkovQuest17Page) {
+      this.validateMapData(await this.getMapWindow());
+    }
 
     // Load user data
     await this.loadUserData();
@@ -209,6 +234,7 @@ export class GuidePage extends Page {
     }
 
     const mapWindow = await this.getMapWindow();
+    this.validateMapData(mapWindow);
     const gameId = mapWindow?.game?.id ?? null;
     const game = mapWindow?.game?.title ?? null;
 
@@ -225,6 +251,7 @@ export class GuidePage extends Page {
   }> {
     if (this.isTarkovQuest17Page) return super.dataScope();
     const mapWindow = await this.getMapWindow();
+    this.validateMapData(mapWindow);
     return {
       mapId: mapWindow?.mapData?.map.id ?? null,
       locationIds: (mapWindow?.mapData?.locations ?? []).map(

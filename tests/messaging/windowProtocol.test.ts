@@ -67,6 +67,13 @@ test("allows the map page API", () => {
     ),
     true
   );
+  assert.equal(
+    isAllowedWindowMessage(
+      message({ path: ["openStorage"], args: [] }),
+      "page"
+    ),
+    true
+  );
 });
 
 test("validates method arguments", () => {

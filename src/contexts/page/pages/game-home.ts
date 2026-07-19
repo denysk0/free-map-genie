@@ -12,7 +12,11 @@ export class GameHomePage extends Page {
   }
 
   public async start() {
-    await this.unlockProMaps();
+    try {
+      await this.unlockProMaps();
+    } catch (error) {
+      logger.warn("Could not refresh pro map links.", error);
+    }
   }
 
   public async info(): Promise<Record<string, any>> {

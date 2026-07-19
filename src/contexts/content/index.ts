@@ -2,11 +2,16 @@ import "@/common/messaging/contexts/contentScript";
 
 import { ExtensionSettings } from "@/common/extension/settings";
 import { getPageType } from "@/common/mapgenie";
-
-import { Popup } from "./ui/Popup";
+import {
+  getCurrentFrameScope,
+  isMiniMapSearch,
+  isSupportedFrameScope,
+} from "./frameScope";
 
 import extensionService from "@/services/extension.service";
 import { contentLoggerService } from "@/services/logger.service";
+
+const PAGE_STATUS_EVENT = "fmg:page-status";
 
 const showFallbackError = () => {
   const existing = document.getElementById("fmg-fatal-state");
@@ -33,6 +38,10 @@ const showFallbackError = () => {
   (document.body ?? document.documentElement).append(container);
 };
 
+const shouldShowInlineFatal = () => {
+  return window.self !== window.top || isMiniMapSearch(window.location.search);
+};
+
 export default defineContentScript({
   matches: ["<mapgenie_domains>"],
   allFrames: true,
@@ -40,6 +49,7 @@ export default defineContentScript({
   async main() {
     const params = new URLSearchParams(window.location.search);
     if (params.has("fmgBackend")) return;
+    if (!isSupportedFrameScope(getCurrentFrameScope())) return;
 
     const enabled = await ExtensionSettings.enabled.getValue();
     if (!enabled) {
@@ -59,27 +69,66 @@ export default defineContentScript({
 
     const extension = extensionService.provide();
     contentLoggerService.provide();
+    let overlayMounted = false;
+    let statusTimeout: number | undefined;
+    const onPageStatus = (event: Event) => {
+      const detail = (event as CustomEvent<{ status?: string }>).detail;
+      if (statusTimeout !== undefined) {
+        window.clearTimeout(statusTimeout);
+        statusTimeout = undefined;
+      }
+      if (detail?.status !== "failed") return;
+      if (shouldShowInlineFatal()) {
+        showFallbackError();
+      }
+    };
     window.addEventListener(
       "pagehide",
       () => {
+        if (statusTimeout !== undefined) {
+          window.clearTimeout(statusTimeout);
+          statusTimeout = undefined;
+        }
         extension.unmountLoadingOverlay();
         extension.unmountPopup();
+        window.removeEventListener(
+          PAGE_STATUS_EVENT,
+          onPageStatus as EventListener
+        );
       },
       { once: true }
     );
 
-    let overlayMounted = false;
     try {
       await extension.mountLoadingOverlay();
       overlayMounted = true;
       await extension.mountPopup();
+      window.addEventListener(PAGE_STATUS_EVENT, onPageStatus as EventListener, {
+        once: true,
+      });
       await injectScript("/page.js", { keepInDom: true });
+      statusTimeout = window.setTimeout(() => {
+        statusTimeout = undefined;
+        if (overlayMounted) {
+          extension.showFatalState("FMG failed to start.");
+        }
+        if (shouldShowInlineFatal()) {
+          showFallbackError();
+        }
+      }, 15000);
     } catch (err) {
       logger.error("Failed to inject the page script.", err);
       if (overlayMounted) {
         extension.showFatalState("FMG failed to start.");
       } else {
         showFallbackError();
+      }
+    } finally {
+      if (statusTimeout === undefined) {
+        window.removeEventListener(
+          PAGE_STATUS_EVENT,
+          onPageStatus as EventListener
+        );
       }
     }
   },

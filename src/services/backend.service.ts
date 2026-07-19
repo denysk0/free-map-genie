@@ -8,7 +8,7 @@ import {
 } from "@/common/diagnostics";
 import { Migrator } from "@/common/storage/migrator";
 import { createService, type ProxiedObject } from "@/common/messaging";
-import { getAuthToken, setAuthToken } from "@/common/auth";
+import { getAuthToken, restoreAuthToken, setAuthToken } from "@/common/auth";
 import { normalizeStorageError } from "@/common/storage/databases/dexie/errors";
 
 import { MapgenieService } from "./mapgenie.service";
@@ -32,6 +32,7 @@ class BackendService {
   private readonly database = new DexieDatabase();
   private readonly health = new HealthRegistry();
   private readonly issues = new DiagnosticRingBuffer();
+  private readonly authReady = restoreAuthToken().then(() => undefined);
 
   private readonly mapgenie = new MapgenieService();
 
@@ -113,6 +114,11 @@ class BackendService {
     }
   }
 
+  private async hasAuthToken() {
+    await this.authReady;
+    return !!getAuthToken();
+  }
+
   private async getActiveKey(gameId: number) {
     await this.ready();
     const profile = await this.ensureActiveProfile();
@@ -174,13 +180,17 @@ class BackendService {
     return getAuthToken();
   }
 
-  public setAuthToken(token: string | null) {
-    setAuthToken(token);
+  public async setAuthToken(token: string | null) {
+    await setAuthToken(token);
   }
 
   public isLoggedIn() {
     const authToken = this.getAuthToken();
     return !!authToken;
+  }
+
+  public async openStorage() {
+    await this.ready();
   }
 
   public storageEstimate() {
@@ -283,7 +293,7 @@ class BackendService {
 
   public async updateUser(gameId: number) {
     await this.ready();
-    if (!this.isLoggedIn()) {
+    if (!(await this.hasAuthToken())) {
       return;
     }
 
@@ -296,7 +306,7 @@ class BackendService {
 
   public async importFromMapgenieAccount(key: Key) {
     await this.ready();
-    if (!this.isLoggedIn()) {
+    if (!(await this.hasAuthToken())) {
       throw new Error("User is not logged in");
     }
 
