@@ -15,6 +15,9 @@ node_modules/
 stats.html
 stats-*.json
 *.xpi
+release-assets/*.zip
+release-assets/*.xpi
+release-assets/SHA256SUMS.txt
 *.tsbuildinfo
 web-ext.config.ts
 src/common/icons.ts
