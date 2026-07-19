@@ -238,10 +238,14 @@ export class PageService {
   }
 }
 
+// A connected page answers immediately. Long waits mean no page is present.
+const PAGE_SERVICE_TIMEOUT = 3000;
+
 const pageService = createService({
   context: PageService,
   namespace: "PageService",
-  heartbeatTimeout: import.meta.env.SERVICE_TIMEOUT,
+  heartbeatTimeout: PAGE_SERVICE_TIMEOUT,
+  requestTimeout: PAGE_SERVICE_TIMEOUT,
 });
 
 namespace pageService {

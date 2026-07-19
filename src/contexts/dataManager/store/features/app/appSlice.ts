@@ -3,6 +3,7 @@ import { SerializedFile } from "@/common/storage/saves/file";
 import { createAsyncFailure, type AsyncFailure } from "@/common/errors/async";
 import {
   mergeHealthSnapshots,
+  resolveOptionalPageHealth,
   createEmptyHealthSnapshot,
   type DiagnosticReport,
   type HealthSnapshot,
@@ -73,7 +74,7 @@ export const fetchHealthAsync = createAppAsyncThunk<
 
   try {
     const [pageHealth, backendHealth] = await Promise.all([
-      services.page.getHealthSnapshot(),
+      resolveOptionalPageHealth(() => services.page.getHealthSnapshot()),
       services.backend.getHealthSnapshot(),
     ]);
     return mergeHealthSnapshots(backgroundPort, pageHealth, backendHealth);
@@ -109,7 +110,7 @@ export const exportDiagnosticReportAsync = createAppAsyncThunk<
   try {
     const [backendReport, pageHealth] = await Promise.all([
       services.backend.getDiagnosticReport(),
-      services.page.getHealthSnapshot().catch(() => createEmptyHealthSnapshot()),
+      resolveOptionalPageHealth(() => services.page.getHealthSnapshot()),
     ]);
 
     const report: DiagnosticReport = {

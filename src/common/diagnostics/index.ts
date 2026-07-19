@@ -222,3 +222,35 @@ export class DiagnosticRingBuffer {
     }
   }
 }
+
+const PAGE_HEALTH_TIMEOUT = 2000;
+
+export const resolveOptionalPageHealth = async (
+  read: () => Promise<HealthSnapshot>
+): Promise<HealthSnapshot> => {
+  const unavailable = () => {
+    const snapshot = createEmptyHealthSnapshot();
+    snapshot.components.pageBridge = {
+      state: "unavailable",
+      detail: "No supported MapGenie page is connected",
+      updatedAt: Date.now(),
+    };
+    snapshot.updatedAt = Date.now();
+    return snapshot;
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      read(),
+      new Promise<HealthSnapshot>((resolve) => {
+        timer = setTimeout(() => resolve(unavailable()), PAGE_HEALTH_TIMEOUT);
+      }),
+    ]);
+  } catch {
+    return unavailable();
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};

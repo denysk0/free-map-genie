@@ -7,9 +7,9 @@ const prefix = `release-assets/${pkg.name}-${version}`;
 const packages = [
   {
     label: "orion",
-    archive: `${prefix}-orion.zip`,
-    background: "service_worker",
-    geckoId: false,
+    archive: `${prefix}-orion.xpi`,
+    background: "scripts",
+    geckoId: true,
   },
   {
     label: "firefox",

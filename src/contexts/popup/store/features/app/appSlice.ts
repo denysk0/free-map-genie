@@ -3,6 +3,7 @@ import { createAsyncFailure, type AsyncFailure } from "@/common/errors/async";
 import {
   createEmptyHealthSnapshot,
   mergeHealthSnapshots,
+  resolveOptionalPageHealth,
   type HealthSnapshot,
   type HealthState,
 } from "@/common/diagnostics";
@@ -93,7 +94,7 @@ export const fetchHealthAsync = createAppAsyncThunk<
 
   try {
     const [pageHealth, backendHealth] = await Promise.all([
-      services.page.getHealthSnapshot(),
+      resolveOptionalPageHealth(() => services.page.getHealthSnapshot()),
       services.backend.getHealthSnapshot(),
     ]);
     return mergeHealthSnapshots(backgroundPort, pageHealth, backendHealth);

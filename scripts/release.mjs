@@ -9,8 +9,8 @@ const prefix = `${pkg.name}-${version}`;
 const releaseDir = path.resolve("release-assets");
 const artifacts = {
   orion: {
-    sourceDir: path.resolve(".output/safari-mv3"),
-    filename: `${prefix}-orion.zip`,
+    sourceDir: path.resolve(".output/firefox-mv3"),
+    filename: `${prefix}-orion.xpi`,
   },
   firefox: {
     sourceDir: path.resolve(".output/firefox-mv3"),
