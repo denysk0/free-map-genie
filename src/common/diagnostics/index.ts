@@ -106,8 +106,8 @@ export const summarizeHealth = (
   if (states.includes("offline")) return "offline";
   if (states.includes("degraded")) return "degraded";
   if (states.includes("initializing")) return "initializing";
-  if (states.every((state) => state === "healthy")) return "healthy";
-  return "degraded";
+  // Unavailable means not applicable in this context, not broken.
+  return "healthy";
 };
 
 export const mergeHealthSnapshots = (
