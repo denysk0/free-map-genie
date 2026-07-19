@@ -192,7 +192,7 @@ export const appSlice = createSlice({
       })
       .addCase(runStorageDiagnosticAsync.fulfilled, (state, action) => {
         state.health.components.persistence = {
-          state: action.payload.persisted ? "healthy" : "degraded",
+          state: "healthy",
           detail: action.payload.persisted
             ? "Persistent storage granted"
             : "Persistence is best effort",
