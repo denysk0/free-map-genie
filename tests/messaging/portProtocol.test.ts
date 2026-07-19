@@ -64,4 +64,33 @@ test("rejects unwrapped and malformed port messages", () => {
     ),
     false
   );
+  assert.equal(
+    isPortMessageEnvelope(
+      createPortMessageEnvelope(sessionId, message, tabSessionId),
+      sessionId
+    ),
+    false
+  );
+});
+
+test("rejects malformed session envelopes", () => {
+  assert.equal(
+    isPortSessionEnvelope({
+      channel: "fmg-port",
+      version: 1,
+      type: "session",
+      sessionId,
+      tabSessionId: "short",
+    }),
+    false
+  );
+  assert.equal(
+    isPortSessionEnvelope({
+      channel: "fmg-port",
+      version: 1,
+      type: "message",
+      sessionId,
+    }),
+    false
+  );
 });
