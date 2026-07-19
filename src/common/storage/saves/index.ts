@@ -19,6 +19,6 @@ export class SaveHelper {
   }
 
   public download(file: SerializedFile) {
-    this.writer.download(file);
+    return this.writer.download(file);
   }
 }

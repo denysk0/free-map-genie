@@ -46,8 +46,13 @@ export class PresetsOrderingRepositoryV1 extends AbstractRepository<
     });
   }
 
-  public async delete(id: number) {
-    await this.table.where({ id }).delete();
+  public async deleteForKey(key: Key, id: number) {
+    const ordering = await this.table.get([id, key.userId]);
+    if (!ordering) return;
+    if (ordering.game_id !== key.gameId) {
+      throw new Error("Preset does not belong to the active game");
+    }
+    await this.table.delete([id, key.userId]);
   }
 
   public async clear(key: Key) {

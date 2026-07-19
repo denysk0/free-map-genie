@@ -27,49 +27,58 @@ export class ProfilesRepositoryV1 extends AbstractRepository<
       .then((profiles) => profiles.map((profile) => this.asProfile(profile)));
   }
 
-  private async getLastGuest() {
-    return this.table
-      .where("id")
-      .below(0)
-      .sortBy("id")
-      .then((profiles) => {
-        const profile = profiles.pop();
-        return profile ? this.asProfile(profile) : null;
-      });
+  private async getNextGuestId() {
+    const profiles = await this.table.where("id").below(0).toArray();
+    const backups = await this.dexie
+      .table<{ userId: number }>("backups")
+      .toArray();
+    const usedIds = [
+      ...profiles.map((profile) => profile.id),
+      ...backups.map((backup) => backup.userId).filter((id) => id < 0),
+    ];
+    return usedIds.length === 0 ? -1 : Math.min(...usedIds) - 1;
   }
 
   public async addGuest() {
-    const lastguest = await this.getLastGuest();
-    const newId = lastguest ? lastguest.id - 1 : -1;
-    const name = `Guest ${-newId}`;
-    const profile = { name, id: newId, active: 0 };
-    await this.table.add(profile);
-    return this.asProfile(profile);
+    const backups = this.dexie.table("backups");
+    return this.dexie.transaction("rw", [this.table, backups], async () => {
+      const newId = await this.getNextGuestId();
+      const name = `Guest ${-newId}`;
+      const activeProfile = await this.table.where({ active: 1 }).first();
+      const profile = { name, id: newId, active: activeProfile ? 0 : 1 };
+      await this.table.add(profile);
+      return this.asProfile(profile);
+    });
   }
 
-  public async deleteGuest() {
-    const lastguest = await this.getLastGuest();
-    if (lastguest) {
-      await this.table.where({ id: lastguest.id }).delete();
+  public async deleteGuest(id: number) {
+    if (!Number.isSafeInteger(id) || id >= 0) {
+      throw new Error("Only guest profiles can be deleted");
     }
+    const profile = await this.table.get(id);
+    if (!profile) throw new Error("Guest profile not found");
+    await this.table.delete(id);
   }
 
   public async replaceUser(id: number, name: string) {
-    const user = await this.getUser();
+    if (!Number.isSafeInteger(id) || id < 0) {
+      throw new Error("Invalid account profile ID");
+    }
 
-    if (!user) {
-      await this.table.add({ name, id, active: 0 });
-    } else if (user.id !== id || user.name !== name) {
-      await this.dexie.transaction("rw", this.table, async () => {
-        await this.table.where("id").aboveOrEqual(0).delete();
-        await this.table.add({ name, id, active: 0 });
+    await this.dexie.transaction("rw", this.table, async () => {
+      const [existing, activeProfiles] = await Promise.all([
+        this.table.get(id),
+        this.table.where({ active: 1 }).toArray(),
+      ]);
+      const activeId = existing?.active ? id : activeProfiles[0]?.id ?? id;
+      await this.table.where({ active: 1 }).modify({ active: 0 });
+      await this.table.put({
+        id,
+        name,
+        active: activeId === id ? 1 : 0,
       });
-    }
-
-    const activeProfile = await this.getActive();
-    if (activeProfile === null) {
-      await this.setActive(id);
-    }
+      if (activeId !== id) await this.table.update(activeId, { active: 1 });
+    });
   }
 
   public async getUser() {
@@ -90,8 +99,10 @@ export class ProfilesRepositoryV1 extends AbstractRepository<
 
   public async setActive(id: number) {
     await this.dexie.transaction("rw", this.table, async () => {
+      const profile = await this.table.get(id);
+      if (!profile) throw new Error("Profile not found");
       await this.table.where({ active: 1 }).modify({ active: 0 });
-      await this.table.where({ id }).modify({ active: 1 });
+      await this.table.update(id, { active: 1 });
     });
   }
 

@@ -1,4 +1,5 @@
 import { AbstractRepository } from "./abstract";
+import { sanitizeNoteUpdates } from "../../../ownership";
 
 import type { Key } from "../../../key";
 import { nanoid } from "nanoid";
@@ -43,11 +44,28 @@ export class NotesRepositoryV1 extends AbstractRepository<NoteModelV1, string> {
   }
 
   public async add(key: Key, note: NoteInsertModelV1) {
+    const {
+      map_id,
+      title,
+      description,
+      color,
+      category,
+      latitude,
+      longitude,
+      created_at,
+    } = note;
     return this.table.add({
-      ...note,
       id: nanoid(7),
       user_id: key.userId,
       game_id: key.gameId,
+      map_id,
+      title,
+      description,
+      color,
+      category,
+      latitude,
+      longitude,
+      created_at,
     });
   }
 
@@ -72,12 +90,26 @@ export class NotesRepositoryV1 extends AbstractRepository<NoteModelV1, string> {
     });
   }
 
-  public async delete(id: string) {
-    await this.table.where({ id }).delete();
+  public async deleteForKey(key: Key, id: string) {
+    const note = await this.table.get(id);
+    if (!note) return;
+    if (note.game_id !== key.gameId || note.user_id !== key.userId) {
+      throw new Error("Note does not belong to the active profile");
+    }
+    await this.table.delete(id);
   }
 
-  public async update(id: string, updates: Partial<MG.Note>) {
-    await this.table.where({ id }).modify(updates);
+  public async updateForKey(
+    key: Key,
+    id: string,
+    updates: Partial<MG.Note>
+  ) {
+    const note = await this.table.get(id);
+    if (!note) return 0;
+    if (note.game_id !== key.gameId || note.user_id !== key.userId) {
+      throw new Error("Note does not belong to the active profile");
+    }
+    return this.table.update(id, sanitizeNoteUpdates(updates));
   }
 
   public async clear(key: Key) {

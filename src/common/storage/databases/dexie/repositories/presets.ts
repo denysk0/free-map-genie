@@ -25,7 +25,8 @@ export class PresetsRepositoryV1 extends AbstractRepository<
 
   public async add(key: Key, preset: PresetInsertModelV1) {
     return this.table.add({
-      ...preset,
+      title: preset.title,
+      categories: preset.categories,
       game_id: key.gameId,
       user_id: key.userId,
     });
@@ -55,8 +56,13 @@ export class PresetsRepositoryV1 extends AbstractRepository<
     });
   }
 
-  public async delete(id: number) {
-    await this.table.where({ id }).delete();
+  public async deleteForKey(key: Key, id: number) {
+    const preset = await this.table.get(id);
+    if (!preset) return;
+    if (preset.game_id !== key.gameId || preset.user_id !== key.userId) {
+      throw new Error("Preset does not belong to the active profile");
+    }
+    await this.table.delete(id);
   }
 
   public async clear(key: Key) {
@@ -70,6 +76,12 @@ export class PresetsRepositoryV1 extends AbstractRepository<
       .where({ game_id: key.gameId, user_id: key.userId })
       .toArray()
       .then((presets) => presets.map((preset) => this.asPreset(preset)));
+  }
+
+  public async getIds(key: Key) {
+    return this.table
+      .where({ game_id: key.gameId, user_id: key.userId })
+      .primaryKeys();
   }
 
   public asPreset(model: PresetModelV1): Omit<MG.Preset, "order"> {

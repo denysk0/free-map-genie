@@ -24,9 +24,10 @@ export class SaveWriter {
 
   public write(userId: number, games: Record<number, UserData>) {
     const createdAt = new Date().toISOString();
+    const fileTime = createdAt.replaceAll(":", "-");
 
     return new SerializedFile(
-      `fmg_user_${userId}_v3_${createdAt}.json`,
+      `fmg_user_${userId}_v3_${fileTime}.json`,
       JSON.stringify({
         version: 3,
         userId,
@@ -36,13 +37,33 @@ export class SaveWriter {
     );
   }
 
-  public download(file: SerializedFile) {
+  public async download(file: SerializedFile) {
     const blob = new Blob([file.content], { type: "application/json" });
+    const sharedFile = new File([blob], file.filename, {
+      type: "application/json",
+    });
+    const shareData = { files: [sharedFile], title: file.filename };
+
+    if (navigator.canShare?.(shareData) && navigator.share) {
+      try {
+        await navigator.share(shareData);
+        return "share" as const;
+      } catch (error) {
+        if ((error as Error)?.name === "AbortError") return "cancelled" as const;
+        logger.debug("File sharing failed.", error);
+      }
+    }
+
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = file.filename;
+    a.target = "_blank";
+    a.rel = "noopener";
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return "download" as const;
   }
 }

@@ -42,10 +42,12 @@ export class SaveReader {
     const parsedJsons: Record<number, JsonFile<any>[]> = {};
 
     for (const json of jsons) {
+      let matched = false;
       for (const version in this.readers) {
         const reader = this.readers[version];
 
         if (reader.isSave(json.content)) {
+          matched = true;
           const parsed = reader.parse(json);
           if (parsed) {
             parsedJsons[version] ??= [];
@@ -53,7 +55,19 @@ export class SaveReader {
           } else {
             this.faulty.push({ file: json, version: Number(version) });
           }
+          break;
         }
+      }
+      if (!matched) {
+        const version = json.content?.version;
+        this.reporter.error(
+          json.filename,
+          `Unsupported or invalid save version: ${String(version)}`
+        );
+        this.faulty.push({
+          file: json,
+          version: Number.isSafeInteger(version) ? version : null,
+        });
       }
     }
 
