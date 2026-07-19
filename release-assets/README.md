@@ -10,3 +10,5 @@
 The Firefox package keeps the add-on ID `free-map-genie@denysk0.github.io`.
 
 Orion release artifacts are built from WXT's Safari target and are intended for manual import into Orion on iPadOS.
+
+Fork documentation, browser notes, and storage behavior are described in `../README.md` and `../docs/`.
