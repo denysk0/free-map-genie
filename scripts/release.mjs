@@ -16,6 +16,10 @@ const artifacts = {
     sourceDir: path.resolve(".output/firefox-mv3"),
     filename: `${prefix}-firefox.xpi`,
   },
+  chrome: {
+    sourceDir: path.resolve(".output/chrome-mv3"),
+    filename: `${prefix}-chrome.zip`,
+  },
 };
 
 const ensureReleaseDir = () => {

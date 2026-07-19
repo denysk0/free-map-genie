@@ -2,10 +2,10 @@
   "name": "free-map-genie",
   "description": "Free Map Genie fork with reworked storage, messaging and data handling, plus Orion (WebKit) support.",
   "private": true,
-  "version": "3.0.8",
-  "author": "denysk0",
+  "version": "3.0.9",
+  "author": "V1P3R",
   "packageManager": "npm@10.8.2",
-  "homepage": "https://github.com/denysk0/free-map-genie",
+  "homepage": "https://github.com/V1P3R-FMG/free-map-genie",
   "repository": {
     "type": "git",
     "url": "https://github.com/denysk0/free-map-genie.git"
@@ -27,7 +27,8 @@
     "update:mapgenie-domains": "node modules/mapgenie/update-domains.mjs",
     "package:orion": "node scripts/release.mjs package orion",
     "package:firefox": "node scripts/release.mjs package firefox",
-    "package:all": "run-s package:orion package:firefox",
+    "package:chrome": "node scripts/release.mjs package chrome",
+    "package:all": "run-s package:orion package:firefox package:chrome",
     "release:source": "node scripts/release.mjs source",
     "release:checksums": "node scripts/release.mjs checksums",
     "release:build": "run-s build:all package:all release:source release:checksums",

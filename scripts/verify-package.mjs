@@ -12,6 +12,12 @@ const packages = [
     geckoId: true,
   },
   {
+    label: "chrome",
+    archive: `${prefix}-chrome.zip`,
+    background: "service_worker",
+    geckoId: false,
+  },
+  {
     label: "firefox",
     archive: `${prefix}-firefox.xpi`,
     background: "scripts",
