@@ -1,3 +1,10 @@
+import type { HealthState } from "@/common/diagnostics";
+
+export interface PageHealth {
+  clientKey: HealthState;
+  interceptor: HealthState;
+}
+
 export abstract class Page {
   private readonly abortController = new AbortController();
 
@@ -12,6 +19,13 @@ export abstract class Page {
   public abstract start(): void | Promise<void>;
 
   public abstract info(): Record<string, any> | Promise<Record<string, any>>;
+
+  public health(): PageHealth {
+    return {
+      clientKey: "unavailable",
+      interceptor: "unavailable",
+    };
+  }
 
   public dataScope():
     | { mapId: number | null; locationIds: number[] }

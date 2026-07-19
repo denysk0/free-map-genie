@@ -1,4 +1,4 @@
-import { Page } from "../page";
+import { Page, type PageHealth } from "../page";
 import { UI } from "./ui";
 
 import { Client } from "@/common/client";
@@ -387,6 +387,13 @@ export class MapPage extends Page {
     } catch (err) {
       logger.error("Failed to install FMG request interceptor.", err);
     }
+  }
+
+  public health(): PageHealth {
+    return {
+      clientKey: this.client.isLoggedIn ? "healthy" : "unavailable",
+      interceptor: this.client.hasInterceptor ? "healthy" : "initializing",
+    };
   }
 
   public async start() {

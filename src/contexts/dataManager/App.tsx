@@ -1,13 +1,17 @@
 import { useAppSelector, useAppDispatch } from "./hooks";
+import { SaveHelper } from "@/common/storage/saves";
 import {
   fetchGamesAsync,
+  fetchHealthAsync,
   fetchRecoveryAsync,
   restoreLatestBackupAsync,
   runStorageDiagnosticAsync,
+  exportDiagnosticReportAsync,
   injectIconFontAsync,
   selectAppLoading,
   selectBackupCount,
   selectDiagnostic,
+  selectReportReady,
   selectAppError,
 } from "./store/features/app/appSlice";
 import {
@@ -20,20 +24,32 @@ import { SaveView } from "./store/features/saves/view/SaveView";
 
 import style from "./App.module.scss";
 
+const saveHelper = new SaveHelper();
+
 function App() {
   const dispatch = useAppDispatch();
   const loading = useAppSelector(selectAppLoading);
   const save = useAppSelector(selectCurrentSave);
   const backupCount = useAppSelector(selectBackupCount);
   const diagnostic = useAppSelector(selectDiagnostic);
+  const reportReady = useAppSelector(selectReportReady);
   const appError = useAppSelector(selectAppError);
   const [sidePanelOpen, setSidePanelOpen] = React.useState(false);
 
   React.useEffect(() => {
     dispatch(injectIconFontAsync());
     dispatch(fetchGamesAsync());
+    dispatch(fetchHealthAsync());
     dispatch(fetchRecoveryAsync());
   }, [dispatch]);
+
+  React.useEffect(() => {
+    if (!reportReady) return;
+    void saveHelper.download(reportReady).catch((error) => {
+      toastr.error("Error", "Failed to download diagnostics");
+      logger.error("Failed to download diagnostics", error);
+    });
+  }, [reportReady]);
 
   const { state: confirmState, open: openConfirm } = useConfirm(
     (accepted) => accepted && dispatch(importSelectedSave())
@@ -108,6 +124,12 @@ function App() {
                   onClick={() => dispatch(runStorageDiagnosticAsync())}
                 >
                   Storage check
+                </Button>
+                <Button
+                  className={style.actionBtn}
+                  onClick={() => dispatch(exportDiagnosticReportAsync())}
+                >
+                  Export diagnostics
                 </Button>
                 <Button
                   className={style.actionBtn}

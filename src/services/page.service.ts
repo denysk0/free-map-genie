@@ -1,5 +1,6 @@
 import { createService, type ProxyInstance } from "@/common/messaging";
 import { getPageType } from "@/common/mapgenie";
+import { createEmptyHealthSnapshot } from "@/common/diagnostics";
 
 import type { Bookmark, ImageUrl } from "@/common/bookmark";
 import type { Page } from "@/contexts/page/pages/page";
@@ -153,6 +154,53 @@ export class PageService {
       state: "running",
       ...info,
     };
+  }
+
+  public async getHealthSnapshot() {
+    const snapshot = createEmptyHealthSnapshot();
+
+    if (this.failed) {
+      snapshot.components.pageBridge = {
+        state: "failed",
+        detail: "Page script failed to initialize",
+        updatedAt: Date.now(),
+      };
+      snapshot.overall = "failed";
+      snapshot.updatedAt = Date.now();
+      return snapshot;
+    }
+
+    const health = this.page.health();
+    const updatedAt = Date.now();
+
+    snapshot.components.pageBridge = {
+      state: "healthy",
+      detail: "Page bridge is available",
+      updatedAt,
+    };
+    snapshot.components.clientKey = {
+      state: health.clientKey,
+      detail:
+        health.clientKey === "healthy"
+          ? "Active game scope is ready"
+          : "Active game scope is unavailable",
+      updatedAt,
+    };
+    snapshot.components.interceptor = {
+      state: health.interceptor,
+      detail:
+        health.interceptor === "healthy"
+          ? "Request interception is active"
+          : "Request interception is not active",
+      updatedAt,
+    };
+    snapshot.overall =
+      health.clientKey === "healthy" && health.interceptor !== "failed"
+        ? health.interceptor
+        : "degraded";
+    snapshot.updatedAt = updatedAt;
+
+    return snapshot;
   }
 
   public async getDataScope(): Promise<PageDataScope> {

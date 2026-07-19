@@ -46,7 +46,7 @@ namespace DataAction {
     message: string;
     text: string;
     icon: FmgIconsId;
-    action: AsyncThunk<void, void, any>;
+    action: () => any;
     type?: Button.Props["type"];
     disabled?: boolean;
   }

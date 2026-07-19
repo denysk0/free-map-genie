@@ -32,7 +32,7 @@ export const Profiles = ({}: Profiles.Props) => {
 
   React.useEffect(() => {
     dispatch(getProfilesAsync());
-  }, []);
+  }, [dispatch]);
 
   return (
     <Loading loading={loading} spinnerSize={"2rem"}>

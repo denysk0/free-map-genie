@@ -24,6 +24,10 @@ export class Client {
     return this._gameId;
   }
 
+  public get hasInterceptor(): boolean {
+    return this.interceptor !== undefined;
+  }
+
   public loginFromMap() {
     const gameId = window.game?.id;
     if (!gameId) throw new Error("Current game is unavailable");

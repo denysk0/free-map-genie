@@ -43,7 +43,7 @@ export const Bookmarks = ({}: Bookmarks.Props) => {
     return activeBookmarkUrl
       ? bookmarks.find((b) => b.url === activeBookmarkUrl) || null
       : null;
-  }, [activeBookmarkUrl, bookmarks.length]);
+  }, [activeBookmarkUrl, bookmarks]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -55,7 +55,7 @@ export const Bookmarks = ({}: Bookmarks.Props) => {
 
   React.useEffect(() => {
     dispatch(loadBookmarksAsync());
-  }, []);
+  }, [dispatch]);
 
   const onDragEnd = (e: DragEndEvent) => {
     setActiveBookmarkUrl(null);

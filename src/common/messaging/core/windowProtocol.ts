@@ -138,6 +138,7 @@ const pageProviderArgs: Record<string, Record<string, ArgsValidator>> = {
   PageService: {
     createBookmark: noArgs,
     getDataScope: noArgs,
+    getHealthSnapshot: noArgs,
     getInfo: noArgs,
     getPageType: noArgs,
     ping: noArgs,
@@ -179,6 +180,7 @@ const pageProviders: Record<string, ReadonlySet<string>> = {
   PageService: new Set([
     "createBookmark",
     "getDataScope",
+    "getHealthSnapshot",
     "getInfo",
     "getPageType",
     "ping",

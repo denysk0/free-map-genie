@@ -10,6 +10,20 @@
     color: var(--green);
   }
 
+  &.initializing {
+    color: var(--yellow);
+  }
+
+  &.degraded {
+    color: var(--yellow);
+  }
+
+  &.offline,
+  &.failed,
+  &.unavailable {
+    color: var(--red);
+  }
+
   i {
     cursor: pointer;
   }

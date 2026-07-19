@@ -1,4 +1,12 @@
 import { createSlice } from "@reduxjs/toolkit";
+import { SerializedFile } from "@/common/storage/saves/file";
+import { createAsyncFailure, type AsyncFailure } from "@/common/errors/async";
+import {
+  mergeHealthSnapshots,
+  createEmptyHealthSnapshot,
+  type DiagnosticReport,
+  type HealthSnapshot,
+} from "@/common/diagnostics";
 import {
   createAppAsyncThunk,
   createAppSelector,
@@ -9,7 +17,8 @@ export interface AppState {
   loadingCount: number;
   games: MG.Api.Game[];
   backupCount: number;
-  diagnostic: string | null;
+  health: HealthSnapshot;
+  reportReady: SerializedFile | null;
   error: string | null;
 }
 
@@ -17,7 +26,8 @@ const initialState: AppState = {
   loadingCount: 0,
   games: [],
   backupCount: 0,
-  diagnostic: null,
+  health: createEmptyHealthSnapshot(),
+  reportReady: null,
   error: null,
 };
 
@@ -48,19 +58,94 @@ export const fetchRecoveryAsync = createAppAsyncThunk(
   }
 );
 
-export const runStorageDiagnosticAsync = createAppAsyncThunk(
+export const fetchHealthAsync = createAppAsyncThunk<
+  HealthSnapshot,
+  void,
+  { rejectValue: AsyncFailure }
+>("app/fetchHealth", async (_, { extra: { services }, rejectWithValue }) => {
+  const backgroundPortAt = Date.now();
+  const backgroundPort = createEmptyHealthSnapshot();
+  backgroundPort.components.backgroundPort = {
+    state: "healthy",
+    detail: "Background runtime port is available",
+    updatedAt: backgroundPortAt,
+  };
+
+  try {
+    const [pageHealth, backendHealth] = await Promise.all([
+      services.page.getHealthSnapshot(),
+      services.backend.getHealthSnapshot(),
+    ]);
+    return mergeHealthSnapshots(backgroundPort, pageHealth, backendHealth);
+  } catch (error) {
+    return rejectWithValue(
+      createAsyncFailure(error, "Diagnostics are unavailable")
+    );
+  }
+});
+
+export const runStorageDiagnosticAsync = createAppAsyncThunk<
+  { persisted: boolean; usage: number | null; quota: number | null },
+  void,
+  { rejectValue: AsyncFailure }
+>(
   "app/storageDiagnostic",
-  async (_, { extra: { services } }) => services.backend.storageDiagnostic()
+  async (_, { extra: { services }, rejectWithValue }) => {
+    try {
+      return await services.backend.storageDiagnostic();
+    } catch (error) {
+      return rejectWithValue(
+        createAsyncFailure(error, "Storage check failed")
+      );
+    }
+  }
 );
 
-export const restoreLatestBackupAsync = createAppAsyncThunk(
+export const exportDiagnosticReportAsync = createAppAsyncThunk<
+  SerializedFile,
+  void,
+  { rejectValue: AsyncFailure }
+>("app/exportDiagnosticReport", async (_, { extra: { services }, rejectWithValue }) => {
+  try {
+    const [backendReport, pageHealth] = await Promise.all([
+      services.backend.getDiagnosticReport(),
+      services.page.getHealthSnapshot().catch(() => createEmptyHealthSnapshot()),
+    ]);
+
+    const report: DiagnosticReport = {
+      ...backendReport,
+      health: mergeHealthSnapshots(backendReport.health, pageHealth),
+    };
+    const timestamp = new Date(report.createdAt).toISOString().replace(/[:.]/g, "-");
+    return new SerializedFile(
+      `fmg-diagnostics-${timestamp}.json`,
+      JSON.stringify(report, null, 2)
+    );
+  } catch (error) {
+    return rejectWithValue(
+      createAsyncFailure(error, "Failed to export diagnostics")
+    );
+  }
+});
+
+export const restoreLatestBackupAsync = createAppAsyncThunk<
+  number,
+  void,
+  { rejectValue: AsyncFailure }
+>(
   "app/restoreLatestBackup",
-  async (_, { extra: { services } }) => {
-    const [backup] = await services.backend.getActiveBackups();
-    if (!backup) throw new Error("No backup available");
-    await services.backend.restoreActiveBackup(backup.id);
-    await services.background.reloadMapgenieTabs();
-    return (await services.backend.getActiveBackups()).length;
+  async (_, { extra: { services }, rejectWithValue }) => {
+    try {
+      const [backup] = await services.backend.getActiveBackups();
+      if (!backup) throw new Error("No backup available");
+      await services.backend.restoreActiveBackup(backup.id);
+      await services.background.reloadMapgenieTabs();
+      return (await services.backend.getActiveBackups()).length;
+    } catch (error) {
+      return rejectWithValue(
+        createAsyncFailure(error, "Restore failed")
+      );
+    }
   }
 );
 
@@ -88,34 +173,61 @@ export const appSlice = createSlice({
         state.loadingCount -= 1;
         state.games = action.payload;
       })
+      .addCase(fetchHealthAsync.fulfilled, (state, action) => {
+        state.health = action.payload;
+      })
+      .addCase(fetchHealthAsync.rejected, (state, action) => {
+        state.health = createEmptyHealthSnapshot();
+        state.health.components.backgroundPort = {
+          state: "offline",
+          detail: action.payload?.message ?? "Diagnostics are unavailable",
+          updatedAt: Date.now(),
+        };
+        state.health.overall = "offline";
+        state.health.updatedAt = Date.now();
+      })
       .addCase(fetchRecoveryAsync.fulfilled, (state, action) => {
         state.backupCount = action.payload;
       })
       .addCase(runStorageDiagnosticAsync.fulfilled, (state, action) => {
-        const persistence = action.payload.persisted
-          ? "persistent"
-          : "best effort";
-        state.diagnostic = `Storage healthy, ${persistence}`;
+        state.health.components.persistence = {
+          state: action.payload.persisted ? "healthy" : "degraded",
+          detail: action.payload.persisted
+            ? "Persistent storage granted"
+            : "Persistence is best effort",
+          updatedAt: Date.now(),
+        };
       })
-      .addCase(runStorageDiagnosticAsync.rejected, (state) => {
-        state.diagnostic = "Storage check failed";
+      .addCase(runStorageDiagnosticAsync.rejected, (state, action) => {
+        state.error = action.payload?.message ?? "Storage check failed";
       })
       .addCase(restoreLatestBackupAsync.fulfilled, (state, action) => {
         state.backupCount = action.payload;
+        state.error = null;
       })
-      .addCase(restoreLatestBackupAsync.rejected, (state) => {
-        state.diagnostic = "Restore failed";
+      .addCase(restoreLatestBackupAsync.rejected, (state, action) => {
+        state.error = action.payload?.message ?? "Restore failed";
       })
       .addCase(fetchRecoveryAsync.rejected, (state) => {
         state.backupCount = 0;
-        state.diagnostic = "Recovery status unavailable";
+        state.error = "Recovery status unavailable";
+      })
+      .addCase(exportDiagnosticReportAsync.fulfilled, (state, action) => {
+        state.reportReady = action.payload;
+        state.error = null;
+      })
+      .addCase(exportDiagnosticReportAsync.rejected, (state, action) => {
+        state.reportReady = null;
+        state.error = action.payload?.message ?? "Failed to export diagnostics";
       })
       .addMatcher(
         (action) =>
           [
+            fetchHealthAsync.pending.type,
             fetchRecoveryAsync.pending.type,
             runStorageDiagnosticAsync.pending.type,
             restoreLatestBackupAsync.pending.type,
+            exportDiagnosticReportAsync.pending.type,
           ].includes(action.type),
         (state) => {
           state.loadingCount += 1;
@@ -124,12 +236,16 @@ export const appSlice = createSlice({
       .addMatcher(
         (action) =>
           [
+            fetchHealthAsync.fulfilled.type,
+            fetchHealthAsync.rejected.type,
             fetchRecoveryAsync.fulfilled.type,
             fetchRecoveryAsync.rejected.type,
             runStorageDiagnosticAsync.fulfilled.type,
             runStorageDiagnosticAsync.rejected.type,
             restoreLatestBackupAsync.fulfilled.type,
             restoreLatestBackupAsync.rejected.type,
+            exportDiagnosticReportAsync.fulfilled.type,
+            exportDiagnosticReportAsync.rejected.type,
           ].includes(action.type),
         (state) => {
           state.loadingCount = Math.max(0, state.loadingCount - 1);
@@ -140,7 +256,9 @@ export const appSlice = createSlice({
     selectAppLoading: (state) => state.loadingCount > 0,
     selectGames: (state) => state.games,
     selectBackupCount: (state) => state.backupCount,
-    selectDiagnostic: (state) => state.diagnostic,
+    selectHealth: (state) => state.health,
+    selectDiagnostic: (state) => state.health.overall,
+    selectReportReady: (state) => state.reportReady,
     selectAppError: (state) => state.error,
   },
 });
@@ -151,7 +269,9 @@ export const {
   selectAppLoading,
   selectGames,
   selectBackupCount,
+  selectHealth,
   selectDiagnostic,
+  selectReportReady,
   selectAppError,
 } = appSlice.selectors;
 
