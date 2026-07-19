@@ -1,10 +1,21 @@
 import { ExtensionSettings } from "@/common/extension/settings";
+import { getMapgenieTabIds } from "@/common/mapgenie/scope";
 import { createService, type ProxiedObject } from "@/common/messaging";
 
 import { WindowManager } from "@/common/windowManager";
 
 class BackgroundService {
   private readonly windowManager = new WindowManager();
+
+  private scheduleTabReloads(tabIds: number[]) {
+    setTimeout(() => {
+      for (const tabId of tabIds) {
+        void browser.tabs.reload(tabId).catch((error) => {
+          logger.error("Failed to reload a MapGenie tab.", error);
+        });
+      }
+    }, 100);
+  }
 
   public async getActiveTab(): Promise<Browser.tabs.Tab | undefined> {
     const tabs = await browser.tabs.query({
@@ -17,12 +28,27 @@ class BackgroundService {
   public async reloadActiveTab(): Promise<void> {
     const tab = await this.getActiveTab();
     if (tab?.id !== undefined) {
-      await browser.tabs.reload(tab.id);
+      this.scheduleTabReloads([tab.id]);
     }
+  }
+
+  public async reloadMapgenieTabs(): Promise<void> {
+    const tabs = await browser.tabs.query({});
+    this.scheduleTabReloads(getMapgenieTabIds(tabs));
   }
 
   public async setExtensionEnabled(enabled: boolean) {
     await ExtensionSettings.enabled.setValue(enabled);
+    const tab = await this.getActiveTab();
+    if (tab?.id !== undefined) {
+      const tabId = tab.id;
+      setTimeout(() => {
+        void browser.tabs.reload(tabId).catch((error) => {
+          logger.error("Failed to reload the active tab.", error);
+        });
+      }, 100);
+    }
+    return enabled;
   }
 
   public async getExtensionEnabled() {
@@ -30,11 +56,17 @@ class BackgroundService {
   }
 
   public async openDataManager() {
-    await this.windowManager.open(browser.runtime.getURL("dataManager.html"), {
-      focused: true,
-      width: 1000,
-      height: 800,
-    });
+    const url = browser.runtime.getURL("dataManager.html");
+    try {
+      await this.windowManager.open(url, {
+        focused: true,
+        width: 1000,
+        height: 800,
+      });
+    } catch (error) {
+      logger.debug("Popup window is unavailable.", error);
+      await browser.tabs.create({ url });
+    }
   }
 
   public async closeDataManager() {

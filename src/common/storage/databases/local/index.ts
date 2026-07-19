@@ -2,7 +2,6 @@ import { V1 } from "./versions/v1";
 import { V2 } from "./versions/v2";
 import { createEmptyUserData } from "../../format";
 import { LocalStorageDriver } from "./drivers/local";
-import { RemoteLocalStorageDriver } from "./drivers/local.remote";
 
 import type { Database } from "../database";
 import type { Driver } from "./drivers/driver";
@@ -32,14 +31,10 @@ export class LocalDatabase implements Database {
 
   private getDriverForDomain(domain: string): Driver {
     const host = this.getHost(domain);
-
-    if (host === location.host) {
-      // For same-domain, use local driver
-      return new LocalStorageDriver();
-    } else {
-      // For cross-domain, use remote driver
-      return new RemoteLocalStorageDriver(host);
+    if (host !== location.host) {
+      throw new Error("Cross-origin legacy storage is unavailable");
     }
+    return new LocalStorageDriver();
   }
 
   public async open(): Promise<void> {}
