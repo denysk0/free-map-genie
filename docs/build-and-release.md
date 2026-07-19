@@ -30,11 +30,11 @@ There is no dedicated Orion build script today.
 
 - the packaged extension archive can be read by `unzip -t`
 - the packaged source archive can be read by `unzip -t`
-- forbidden files such as `PLAN.md`, `.env` files, `.xpi`, and `.tsbuildinfo`
-  are not present in the source archive
+- local working files, `.env` files, `.xpi`, and `.tsbuildinfo` are not present
+  in the source archive
 - every generated MapGenie domain has a matching host permission
 - host permissions do not contain duplicates
-- the packaged manifest name is `free-map-genie-orion`
+- the packaged manifest name matches the expected package name
 
 ## Release notes
 
